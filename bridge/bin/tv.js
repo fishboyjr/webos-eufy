@@ -6,6 +6,7 @@
  *   node bin/tv.js test [toast|alert|picture]  send a test notification
  *                                  (picture: with a test picture attached)
  *   node bin/tv.js front           which app is on screen
+ *   node bin/tv.js style toast|alert   choose the notification style
  *   --host <ip>                    TV address (default: from ares-setup-device)
  */
 const config = require('../lib/config');
@@ -19,6 +20,15 @@ function arg(name) {
 async function main() {
   const cmd = process.argv[2] || 'pair';
   const cfg = config.load();
+  if (cmd === 'style') {
+    const style = process.argv[3];
+    if (style !== 'toast' && style !== 'alert') throw new Error('Use: node bin/tv.js style toast|alert');
+    cfg.notifyStyle = style;
+    config.save(cfg);
+    console.log('Notifications are now ' + (style === 'alert' ? 'alerts (stay until you choose View or Dismiss)' : 'toasts (go away by themselves)') + '.');
+    console.log('Restart the bridge to use it: node bin/service.js restart');
+    return;
+  }
   if (arg('host')) cfg.tvHost = arg('host');
   const host = cfg.tvUrl || cfg.tvHost || aresTvHost(cfg.tvDevice);
   if (!host) throw new Error('No TV address. Pass --host <tv ip>, or add the TV with `npx ares-setup-device` first.');
