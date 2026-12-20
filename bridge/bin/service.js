@@ -59,6 +59,8 @@ function info(port) {
   });
 }
 
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
 async function waitUp(port, seconds) {
   for (let i = 0; i < seconds * 2; i++) {
     const r = await info(port);
@@ -81,9 +83,22 @@ async function main() {
     fs.mkdirSync(path.dirname(PLIST), { recursive: true });
     fs.mkdirSync(path.dirname(LOG), { recursive: true });
     fs.writeFileSync(PLIST, plist());
-    launchctl(['bootout', domain() + '/' + LABEL], true);
-    const r = launchctl(['bootstrap', domain(), PLIST]);
-    if (r.status !== 0) { process.exitCode = 1; return; }
+    const target = domain() + '/' + LABEL;
+    launchctl(['bootout', target], true);
+    // bootout returns before the old job is gone; bootstrapping too soon fails
+    // with "5: Input/output error". Wait for it to go, then retry a few times.
+    for (let i = 0; i < 20 && launchctl(['print', target], true).status === 0; i++) await sleep(500);
+    let r;
+    for (let i = 0; i < 5; i++) {
+      r = launchctl(['bootstrap', domain(), PLIST], true);
+      if (r.status === 0) break;
+      await sleep(1000);
+    }
+    if (r.status !== 0) {
+      console.error('launchctl bootstrap ' + domain() + ' ' + PLIST + ': ' + (r.stderr || r.stdout).trim());
+      process.exitCode = 1;
+      return;
+    }
     launchctl(['enable', domain() + '/' + LABEL], true);
     const up = await waitUp(port, 20);
     console.log(up ? 'Bridge service running on port ' + port + ' (eufy: ' + up.eufy + ').'
