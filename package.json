@@ -17,7 +17,8 @@
     "bridge:setup": "npm --prefix bridge run setup",
     "test:bridge": "node bridge/test/bridge-test.js",
     "bridge:pair-tv": "npm --prefix bridge run pair-tv",
-    "bridge:test-tv": "npm --prefix bridge run test-tv"
+    "bridge:test-tv": "npm --prefix bridge run test-tv",
+    "overlay-test": "node tools/overlay-test.js"
   },
   "devDependencies": {
     "@webos-tools/cli": "^3.1.0",
