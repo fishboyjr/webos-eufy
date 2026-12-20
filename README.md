@@ -52,7 +52,7 @@ section describes the Home Assistant setup.
 * **Camera list, state and events** come from the Home Assistant WebSocket
   API. Cameras are found automatically (every `camera.*` entity).
 * **Live view** tries, in order, until one works (change it in Settings; on
-  the remote, the yellow button switches method):
+  the remote, ▲ or ▼ in full screen switches method):
 
   | Method | Source | Notes |
   |---|---|---|
@@ -72,16 +72,17 @@ section describes the Home Assistant setup.
 
 ## Remote control
 
-| Key | Grid | Full screen |
-|---|---|---|
-| Arrows | Move | Previous / next camera |
-| OK | Open camera | — |
-| 1–9 | Open camera *n* | Switch to camera *n* |
-| Red | Settings | — |
-| Green | Reload | — |
-| Yellow | — | Next stream method |
-| Blue | — | Sound on/off |
-| Back | Exit | Back to grid |
+| Key | Grid | Full screen | Pop-up |
+|---|---|---|---|
+| ◀ ▶ | Move | Previous / next camera | — |
+| ▲ ▼ | Move (▲ from the top row reaches **Reload** and **Settings**) | Next stream method | — |
+| OK | Open camera, or press the focused button | Sound on/off | Full screen |
+| Back | Exit | Back to grid | Dismiss |
+
+Everything works with just the arrows, OK and Back, so remotes without
+coloured or number keys are fine. If yours has them, they are shortcuts:
+red = Settings, green = Reload, yellow = next stream method, blue = sound,
+1–9 = open camera *n*.
 
 The Magic Remote pointer works too.
 
@@ -148,7 +149,7 @@ None needs typing with the TV remote.
 
 ### From your phone (QR code)
 
-Open **Settings** on the TV (red button). Scan the QR code on the right:
+Open **Settings** on the TV (▲ from the camera grid, then Settings). Scan the QR code on the right:
 
 1. It opens your Home Assistant and imports the
    [**Set up Eufy Cam Viewer** script blueprint](homeassistant/blueprints/script/eufy_viewer_setup.yaml).

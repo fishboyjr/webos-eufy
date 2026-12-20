@@ -84,6 +84,20 @@ function startBridge(home, port, env) {
     check(/40 h/.test(await page.textContent('#devmode')), 'bridge renews Developer Mode and the TV shows the time left');
     await page.screenshot({ path: path.join(SHOTS, 'bridge-1-grid.png') });
 
+    // Remotes without colour keys: ▲ from the grid reaches on-screen buttons.
+    await page.focus('.tile');
+    await page.evaluate(() => document.querySelector('.tile').focus());
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowRight');
+    const btn = await page.evaluate(() => document.activeElement && document.activeElement.id);
+    await page.keyboard.press('Enter');
+    await sleep(200);
+    check(btn === 'btn-settings' && await page.evaluate(() => !document.getElementById('settings').classList.contains('hidden')),
+      'arrows + OK reach Settings without colour keys (focused ' + btn + ')');
+    await page.keyboard.press('Escape');
+    await sleep(200);
+    check(await page.evaluate(() => !document.getElementById('home').classList.contains('hidden')), 'BACK returns from Settings to the grid');
+
     // Motion on a camera: pop-up with the event picture, no live stream (battery).
     await getJson(PORT, '/fake/event?camera=driveway&kind=motion');
     await page.waitForSelector('#popup:not(.hidden)', { timeout: 3000 });
@@ -98,10 +112,10 @@ function startBridge(home, port, env) {
     await page.waitForSelector('#popup:not(.hidden)', { timeout: 3000 });
     check((await page.textContent('#popup-reason')) === 'Doorbell', 'doorbell pop-up');
     await page.waitForFunction(() => {
-      const img = document.querySelector('#popup-stage img');
-      return img && /camera_proxy_stream/.test(img.src) && img.naturalWidth > 0;
+      const v = document.querySelector('#popup-stage video');
+      return v && v.currentTime > 0.3;
     }, null, { timeout: 15000 });
-    check(true, 'doorbell pop-up plays live MJPEG');
+    check(true, 'doorbell pop-up plays live video (MSE, same stream as full screen)');
     await sleep(500);
     const launches = fs.existsSync(launchLog) ? fs.readFileSync(launchLog, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [];
     const ringLaunch = launches.find(a => a.indexOf('io.github.fishboyjr.eufyviewer') !== -1);
@@ -112,7 +126,7 @@ function startBridge(home, port, env) {
     // The relaunch delivers the same pop-up again: it must keep the one showing.
     await page.evaluate(p => { window.PalmSystem = { launchParams: JSON.stringify(p) }; document.dispatchEvent(new CustomEvent('webOSRelaunch', { detail: {} })); }, lp);
     await sleep(300);
-    check(await page.evaluate(() => !!document.querySelector('#popup-stage img') && !document.getElementById('popup').classList.contains('hidden')),
+    check(await page.evaluate(() => !!document.querySelector('#popup-stage video') && !document.getElementById('popup').classList.contains('hidden')),
       'relaunch for the same ring keeps the pop-up playing');
     await page.screenshot({ path: path.join(SHOTS, 'bridge-2-ring.png') });
 

@@ -454,9 +454,19 @@
     var live = s.popupLive === 'auto' || s.popupLive === undefined
       ? (!isBridge() || reason === 'Doorbell')
       : s.popupLive !== false && s.popupLive !== 'false';
-    var P = live ? window.Players.types.mjpeg : window.Players.SnapshotPlayer;
     var opts = { ha: app.ha, getState: function () { return app.states[camId]; }, interval: 1 };
-    var player = new P(stage, opts);
+    var player;
+    if (live && isBridge()) {
+      // Same fMP4 stream as full screen (and shared with it on the bridge);
+      // MJPEG and then the event picture if the TV can't play it.
+      player = new window.Players.LivePlayer(stage, Object.assign({}, opts, {
+        order: ['mse', 'mjpeg', 'snapshot'], entityId: camId,
+        go2rtcUrl: s.haUrl, go2rtcToken: s.haToken, src: objectId(camId)
+      }));
+    } else {
+      var P = live ? window.Players.types.mjpeg : window.Players.SnapshotPlayer;
+      player = new P(stage, opts);
+    }
     var pop = app.popup = { camId: camId, player: player, ends: Date.now() + secs * 1000 };
 
     player.start().catch(function () {
@@ -671,12 +681,12 @@
     if (app.screen === 'viewer') {
       flashOverlay();
       if (isBack(e)) closeViewer();
-      else if (code === KEY.LEFT || code === KEY.UP) openViewer((app.viewerIndex - 1 + app.cameras.length) % app.cameras.length);
-      else if (code === KEY.RIGHT || code === KEY.DOWN) openViewer((app.viewerIndex + 1) % app.cameras.length);
-      else if (code === KEY.YELLOW && app.viewer) {
+      else if (code === KEY.LEFT) openViewer((app.viewerIndex - 1 + app.cameras.length) % app.cameras.length);
+      else if (code === KEY.RIGHT) openViewer((app.viewerIndex + 1) % app.cameras.length);
+      else if ((code === KEY.YELLOW || code === KEY.UP || code === KEY.DOWN) && app.viewer) {
         viewerMsg('Switching stream…');
         app.viewer.next().catch(function (err) { if (err.message !== 'stopped') viewerMsg('Stream unavailable\n' + err.message); });
-      } else if (code === KEY.BLUE && app.viewer) {
+      } else if ((code === KEY.BLUE || code === KEY.ENTER) && app.viewer) {
         app.viewerMuted = !app.viewerMuted;
         toast(app.viewer.setMuted(app.viewerMuted) ? (app.viewerMuted ? 'Sound off' : 'Sound on') : 'No audio on this stream');
       } else if (code >= 49 && code <= 57) openViewer(code - 49);
@@ -836,6 +846,15 @@
       showPopup(app.cameras[0].id, 'Test', 15);
     });
     $('empty-settings').addEventListener('click', function () { showScreen('settings'); });
+    // On-screen buttons for remotes without colour keys (and the pointer).
+    $('btn-settings').addEventListener('click', function () { showScreen('settings'); });
+    $('btn-reload').addEventListener('click', function () { toast('Reloading…'); connect(); });
+    $('popup').addEventListener('click', function () {
+      if (!app.popup) return;
+      var idx = cameraIndex(app.popup.camId);
+      hidePopup();
+      openViewer(idx);
+    });
 
     // webOS: launch params, e.g. from HA's webostv.command service.
     if (window.PalmSystem && window.PalmSystem.launchParams) {
