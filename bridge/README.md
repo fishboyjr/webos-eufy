@@ -129,6 +129,12 @@ Restart the service after editing: `node bin/service.js restart`.
   Developer Mode all four showed on a plain screen, with the show gone.
 * **One eufy stream per camera**, shared by the pop-up, full screen and any
   other TV. It stops 10 seconds after the last viewer leaves.
+* **A HomeBase streams one of its cameras at a time.** Opening a second
+  camera on the same HomeBase stops the first (a ring pop-up takes over
+  from a camera you were watching). With live grid tiles, cameras on a
+  HomeBase show snapshots; cameras that connect over Wi-Fi by themselves
+  stay live.
+* The TV app writes its video problems to this log as `[app] …` lines.
 * Live video reaches the TV as fragmented MP4 (MSE), or MJPEG as a fallback.
   Audio isn't passed through yet.
 * **Security**: anything on your network that has the token can see your

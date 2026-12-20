@@ -109,6 +109,8 @@ class BridgeServer {
     this.setState('camera.' + slug, c.online ? 'idle' : 'unavailable', {
       friendly_name: c.name, access_token: this.cfg.token, brand: 'eufy',
       model: c.model, serial_number: c.serial, supported_features: 2,
+      // On a HomeBase, which streams one of its cameras at a time.
+      homebase: !!(c.station && c.station !== c.serial),
       entity_picture: '/api/camera_proxy/camera.' + slug + '?token=' + this.cfg.token
     });
     const kinds = BASE_KINDS.concat(c.doorbell ? ['ring'] : []);
@@ -249,7 +251,22 @@ class BridgeServer {
         res.write(chunk);
       }, () => { if (!started) send(502, 'Stream ended'); else res.end(); }).then(v => {
         req.on('close', v.close);
-      }, err => send(502, 'Cannot start stream: ' + err.message));
+      }, err => {
+        this.log.warn('[live] ' + hit.cam.name + ': no MJPEG for the TV (' + err.message + ')');
+        send(502, 'Cannot start stream: ' + err.message);
+      });
+      return;
+    }
+
+    // The TV app reports its video problems here, so they show in this log.
+    if (p === '/api/app_log' && req.method === 'POST') {
+      let body = '';
+      req.on('data', d => { body += d; if (body.length > 4000) req.destroy(); });
+      req.on('end', () => {
+        const line = String(body).replace(/[\r\n]+/g, ' ').replace(/[^\x20-\x7e]/g, '').slice(0, 400);
+        if (line) this.log.info('[app] ' + line);
+        send(204, '');
+      });
       return;
     }
 
@@ -365,7 +382,10 @@ class BridgeServer {
         pendingMime = v.mime;
         if (ws.readyState !== 1) v.close();
         ws.on('close', v.close);
-      }, err => { error(err.message); ws.close(); });
+      }, err => {
+        this.log.warn('[live] ' + cam.name + ': no video for the TV (' + err.message + ')');
+        error(err.message); ws.close();
+      });
     });
   }
 

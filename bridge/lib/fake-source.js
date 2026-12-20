@@ -12,8 +12,8 @@ const ffmpeg = require('./ffmpeg');
 
 const CAMS = [
   { serial: 'T8210P0000000001', name: 'Front Door', model: 'T8210', doorbell: true, online: true, color: '0x2b6fd6' },
-  { serial: 'T8113N0000000002', name: 'Driveway', model: 'T8113', doorbell: false, online: true, color: '0x2fbf58' },
-  { serial: 'T8131N0000000003', name: 'Backyard', model: 'T8131', doorbell: false, online: false, color: '0xd68a2b' }
+  { serial: 'T8113N0000000002', name: 'Driveway', model: 'T8113', doorbell: false, online: true, color: '0x2fbf58', station: 'T8010P0000000009' },
+  { serial: 'T8131N0000000003', name: 'Backyard', model: 'T8131', doorbell: false, online: false, color: '0xd68a2b', station: 'T8010P0000000009' }
 ];
 
 class FakeSource extends EventEmitter {
@@ -39,7 +39,7 @@ class FakeSource extends EventEmitter {
   }
 
   info(c) {
-    return { serial: c.serial, name: c.name, model: c.model, doorbell: c.doorbell, online: c.online };
+    return { serial: c.serial, name: c.name, model: c.model, doorbell: c.doorbell, station: c.station || c.serial, online: c.online };
   }
 
   makePicture(c, label) {

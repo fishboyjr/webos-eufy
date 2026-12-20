@@ -156,11 +156,14 @@ class EufySource extends EventEmitter {
     try { enabled = d.isEnabled() !== false; } catch (e) { /* ignore */ }
     let doorbell = false;
     try { doorbell = d.isDoorbell(); } catch (e) { /* ignore */ }
+    let station = d.getSerial();
+    try { station = d.getStationSerial() || station; } catch (e) { /* ignore */ }
     return {
       serial: d.getSerial(),
       name: d.getName(),
       model: d.getModel(),
       doorbell,
+      station,   // a HomeBase's serial, or the camera's own if it streams by itself
       online: enabled && (state === 1 || state === undefined || state === null)
     };
   }

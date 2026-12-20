@@ -423,6 +423,7 @@
         player.stop();
         errors.push(name + ': ' + err.message);
         console.warn('[stream] ' + name + ' failed: ' + err.message);
+        if (self.opts.onFail && !self.stopped) self.opts.onFail(name, err.message);
         return attempt(i + 1);
       });
     }

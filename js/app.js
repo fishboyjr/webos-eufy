@@ -51,6 +51,17 @@
   function isBridge() { return app.settings.backend === 'bridge'; }
   function serverName() { return isBridge() ? 'the eufy bridge' : 'Home Assistant'; }
 
+  /** Write a line to the bridge's log, so video problems on the TV show there. */
+  function bridgeLog(text) {
+    if (!isBridge() || !app.settings.haUrl) return;
+    try {
+      var x = new XMLHttpRequest();
+      x.open('POST', app.settings.haUrl + '/api/app_log?token=' + encodeURIComponent(app.settings.haToken || ''));
+      x.setRequestHeader('Content-Type', 'text/plain');
+      x.send(String(text));
+    } catch (e) { /* ignore */ }
+  }
+
   function camOpts(id) {
     return (app.settings.cameraOptions || {})[id] || {};
   }
@@ -324,7 +335,11 @@
         onFrame: function () { tile.classList.remove('err'); },
         onFrameError: function () { tile.classList.add('err'); }
       };
-      var P = live ? window.Players.types.mjpeg : window.Players.SnapshotPlayer;
+      // A HomeBase streams one of its cameras at a time, so its cameras
+      // show snapshots here even with live tiles on.
+      var st = app.states[c.id];
+      var shared = isBridge() && st && st.attributes && st.attributes.homebase;
+      var P = live && !shared ? window.Players.types.mjpeg : window.Players.SnapshotPlayer;
       var p = new P(media, opts);
       app.gridPlayers[c.id] = p;
       p.start().then(function () { tile.classList.remove('err'); }, function () { tile.classList.add('err'); });
@@ -377,6 +392,7 @@
       go2rtcUrl: bridge ? s.haUrl : s.go2rtcUrl,
       go2rtcToken: bridge ? s.haToken : '',
       firstFrameTimeout: bridge ? 35000 : 0,
+      onFail: function (method, msg) { bridgeLog('full screen ' + cam.name + ': ' + method + ' failed: ' + msg); },
       src: camOpts(cam.id).go2rtc || objectId(cam.id),
       interval: 1,
       onStatus: function (status, method) {
@@ -462,7 +478,11 @@
       // MJPEG and then the event picture if the TV can't play it.
       player = new window.Players.LivePlayer(stage, Object.assign({}, opts, {
         order: ['mse', 'mjpeg', 'snapshot'], entityId: camId,
-        go2rtcUrl: s.haUrl, go2rtcToken: s.haToken, src: objectId(camId), firstFrameTimeout: 35000
+        go2rtcUrl: s.haUrl, go2rtcToken: s.haToken, src: objectId(camId), firstFrameTimeout: 35000,
+        onFail: function (method, msg) {
+          bridgeLog('pop-up ' + nameOf(camId) + ': ' + method + ' failed: ' + msg);
+          if (app.popup === pop) popupMsg(method.toUpperCase() + ' failed: ' + msg);
+        }
       }));
     } else {
       var P = live ? window.Players.types.mjpeg : window.Players.SnapshotPlayer;
@@ -471,16 +491,20 @@
     // Live: the countdown starts once the picture shows (a battery doorbell
     // can take 20 s to send its first frame), waiting at most 45 s for it.
     var pop = app.popup = { camId: camId, player: player, waiting: live, secs: secs,
-      ends: Date.now() + (live ? 45 : secs) * 1000 };
+      opened: Date.now(), ends: Date.now() + (live ? 45 : secs) * 1000 };
     var shown = function () {
       if (app.popup !== pop || !pop.waiting) return;
       pop.waiting = false;
       pop.ends = Date.now() + secs * 1000;
+      popupMsg('');
+      if (live) bridgeLog('pop-up ' + nameOf(camId) + ': video playing after ' + Math.round((Date.now() - pop.opened) / 1000) + ' s');
     };
+    if (live) popupMsg('Waiting for the camera…');
 
     player.start().then(shown, function () {
       if (app.popup !== pop) return;
       // Live not available: fall back to snapshots.
+      bridgeLog('pop-up ' + nameOf(camId) + ': no live video, showing the last picture');
       player.stop();
       pop.player = new window.Players.SnapshotPlayer(stage, opts);
       pop.player.start().catch(function () {});
@@ -495,10 +519,22 @@
     function tick() {
       var left = Math.max(0, Math.ceil((pop.ends - Date.now()) / 1000));
       $('popup-countdown').textContent = pop.waiting ? 'Connecting…' : left + 's';
-      if (left <= 0) hidePopup();
+      if (left <= 0) {
+        if (pop.waiting) bridgeLog('pop-up ' + nameOf(camId) + ': closed after ' + Math.round((Date.now() - pop.opened) / 1000) + ' s without video');
+        hidePopup();
+      }
     }
     tick();
     pop.timer = setInterval(tick, 500);
+  }
+
+  /** A line over the pop-up's picture (cleared with ''). */
+  function popupMsg(text) {
+    var stage = $('popup-stage');
+    var m = stage.querySelector('.popup-msg');
+    if (!m) { m = document.createElement('div'); m.className = 'popup-msg'; stage.appendChild(m); }
+    m.textContent = text || '';
+    m.style.display = text ? '' : 'none';
   }
 
   function hidePopup() {

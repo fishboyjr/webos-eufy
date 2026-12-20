@@ -229,7 +229,16 @@ class LiveManager {
     }
     s = { serial, viewers: new Set(), gop: [], gopBytes: 0, info: null, restarts: 0 };
     this.sessions.set(serial, s);
-    s.ready = this.begin(s).then(() => s, err => {
+    // A HomeBase streams one of its cameras at a time: the newest request
+    // (a ring pop-up, or a camera just opened) takes over from the other.
+    const station = this.stationOf(serial);
+    const busy = station && station !== serial ? Array.from(this.sessions.values())
+      .filter(o => o !== s && this.stationOf(o.serial) === station) : [];
+    const freed = Promise.all(busy.map(o => {
+      this.log.info('[live] ' + serial + ': its HomeBase streams one camera at a time, stopping ' + o.serial);
+      return this.endSession(o);
+    }));
+    s.ready = freed.then(() => this.begin(s)).then(() => s, err => {
       this.sessions.delete(serial);
       throw err;
     });
@@ -293,6 +302,20 @@ class LiveManager {
     s.viewers.forEach(v => v.close());
   }
 
+  stationOf(serial) {
+    const c = this.source.cameras().find(x => x.serial === serial);
+    return c && c.station;
+  }
+
+  /** Stop a session now, closing its viewers. */
+  endSession(o) {
+    this.sessions.delete(o.serial);
+    clearTimeout(o.idleTimer);
+    this.dropEncoder(o);
+    o.viewers.forEach(v => v.close());
+    return Promise.resolve(this.source.stopLive(o.serial)).catch(() => {});
+  }
+
   dropEncoder(s) {
     if (s.enc) { const e = s.enc; s.enc = null; e.kill(); }
   }
@@ -325,9 +348,9 @@ class LiveManager {
 
   removeViewer(s, viewer) {
     s.viewers.delete(viewer);
-    if (s.viewers.size || s.idleTimer) return;
+    if (s.viewers.size || s.idleTimer || this.sessions.get(s.serial) !== s) return;
     s.idleTimer = setTimeout(() => {
-      if (s.viewers.size) return;
+      if (s.viewers.size || this.sessions.get(s.serial) !== s) return;
       this.sessions.delete(s.serial);
       this.dropEncoder(s);
       this.log.info('[live] ' + s.serial + ' stopped (no viewers)');

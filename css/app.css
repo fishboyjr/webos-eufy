@@ -216,6 +216,10 @@ body[data-screen="viewer"] #hintbar { display: none; }
 .popup-stage .stream { width: 100%; height: 100%; object-fit: contain; display: block; }
 .popup.portrait { width: 480px; }
 .popup.portrait .popup-stage { width: 480px; }
+.popup-stage .popup-msg {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 14px;
+  font-size: 22px; color: #fff; background: rgba(0,0,0,.6); text-align: center;
+}
 .popup-foot { padding: 16px 24px;  font-size: 22px; }
 .countdown { margin-left: auto; font-variant-numeric: tabular-nums; }
 

@@ -164,6 +164,8 @@ function startBridge(home, port, env) {
     await sleep(300);
     check(await page.evaluate(() => !!document.querySelector('#popup-stage video') && !document.getElementById('popup').classList.contains('hidden')),
       'relaunch for the same ring keeps the pop-up playing');
+    for (let i = 0; i < 40 && !/\[app\] pop-up Front Door: video playing after \d+ s/.test(bridge.log); i++) await sleep(250);
+    check(/\[app\] pop-up Front Door: video playing after \d+ s/.test(bridge.log), 'the app reports the pop-up\'s video in the bridge log');
     await page.screenshot({ path: path.join(SHOTS, 'bridge-2-ring.png') });
 
     // OK -> full screen via MSE (the doorbell stream is shared, already running).
