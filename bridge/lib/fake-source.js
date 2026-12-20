@@ -87,7 +87,8 @@ class FakeSource extends EventEmitter {
     const p = spawn(this.ff.path, ['-hide_banner', '-loglevel', 'error', '-re',
       '-f', 'lavfi', '-i', 'testsrc=size=' + w + 'x' + h + ':rate=15',
       '-c:v', h265 ? 'libx265' : 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency',
-      '-pix_fmt', 'yuv420p', '-g', '15', '-bsf:v', h265 ? 'hevc_mp4toannexb' : 'h264_mp4toannexb',
+      // Doorbells send keyframes rarely (battery saving): one every 30 s here.
+      '-pix_fmt', 'yuv420p', '-g', c.doorbell ? '450' : '15', '-bsf:v', h265 ? 'hevc_mp4toannexb' : 'h264_mp4toannexb',
       '-f', h265 ? 'hevc' : 'h264', 'pipe:1']);
     p.stderr.on('data', () => {});
     this.procs.set(serial, p);

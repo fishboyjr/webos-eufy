@@ -65,7 +65,7 @@ function startBridge(home, port, env) {
 
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
     token, idleStopSeconds: 2, devModeToken: 'abc123devmode',
-    launchOn: ['ring'], tvUrl: 'ws://127.0.0.1:' + SSAP_PORT, notifyPicture: true, prewarmSeconds: 3
+    launchOn: ['ring'], tvUrl: 'ws://127.0.0.1:' + SSAP_PORT, notifyPicture: true, prewarmSeconds: 3, transcode: 'always'
   }));
 
   // Stand-in for LG's Developer Mode endpoints: 40 hours left.
@@ -232,6 +232,33 @@ function startBridge(home, port, env) {
       await n.pendingClose;
       const closeReq = ssap.requests.find(r => /closeAlert/.test(r.uri));
       check(closeReq && closeReq.payload.alertId === 'alert-1', 'alert is closed after alertSeconds');
+    }
+
+    // View on an alert joins the doorbell stream ~20 s in, and a doorbell
+    // sends keyframes rarely (the fake one every 30 s): the shared encoder
+    // must still give a late viewer a picture at once.
+    {
+      const FakeSource = require('../lib/fake-source');
+      const { LiveManager } = require('../lib/live');
+      const quiet = { info() {}, warn() {}, error() {} };
+      const cfg = { transcode: 'always', idleStopSeconds: 1 };
+      const src = new FakeSource(cfg, quiet);
+      await src.start();
+      const lm = new LiveManager(src, cfg, quiet);
+      lm.prewarm('T8210P0000000001', 20);
+      await sleep(6000);
+      const chunks = [];
+      const t0 = Date.now();
+      let first = 0;
+      const v = await lm.openViewer('T8210P0000000001', 'mse', d => { if (!first) first = Date.now() - t0; chunks.push(d); }, () => {});
+      await sleep(1500);
+      v.close();
+      lm.stopAll();
+      const file = path.join(home, 'late.mp4');
+      fs.writeFileSync(file, Buffer.concat(chunks));
+      const probe = require('child_process').spawnSync('ffprobe', ['-v', 'error', '-count_frames', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', file], { encoding: 'utf8' });
+      const frames = parseInt(probe.stdout, 10) || 0;
+      check(first > 0 && first < 1000 && frames >= 10, 'late viewer after a warm-up gets playable video at once (' + first + ' ms, ' + frames + ' frames in 1.5 s)');
     }
 
     // H.265 camera: the bridge transcodes to H.264 for the TV.

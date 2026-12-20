@@ -35,11 +35,12 @@ function encoders(bin) {
 }
 
 /** Arguments for an H.264 encoder: Apple's hardware encoder on a Mac, else libx264. */
-function h264Encoder(ff) {
+function h264Encoder(ff, gop) {
+  const g = String(gop || 30);
   if (ff.encoders.videotoolbox) {
-    return ['-c:v', 'h264_videotoolbox', '-realtime', '1', '-profile:v', 'high', '-b:v', '3M', '-g', '30'];
+    return ['-c:v', 'h264_videotoolbox', '-realtime', '1', '-profile:v', 'high', '-b:v', '3M', '-g', g];
   }
-  return ['-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-profile:v', 'high', '-level', '4.1', '-pix_fmt', 'yuv420p', '-g', '30'];
+  return ['-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-profile:v', 'high', '-level', '4.1', '-pix_fmt', 'yuv420p', '-g', g];
 }
 
 module.exports = { find, h264Encoder };

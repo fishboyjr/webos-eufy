@@ -870,6 +870,11 @@
       $('popup-stage').style.height = tall ? Math.round(Math.min(690, 480 * h / w)) + 'px' : '';
     };
     ['loadedmetadata', 'resize', 'load'].forEach(function (ev) { $('popup-stage').addEventListener(ev, fitPopup, true); });
+    // The countdown starts when the live picture actually plays.
+    $('popup-stage').addEventListener('playing', function () {
+      var pop = app.popup;
+      if (pop && pop.waiting) { pop.waiting = false; pop.ends = Date.now() + pop.secs * 1000; }
+    }, true);
     $('popup').addEventListener('click', function () {
       if (!app.popup) return;
       var idx = cameraIndex(app.popup.camId);

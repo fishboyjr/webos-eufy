@@ -65,6 +65,119 @@ function avcCodecString(buf) {
   return 'avc1.' + hex(buf[sps.at + 1]) + hex(buf[sps.at + 2]) + hex(buf[sps.at + 3]);
 }
 
+/** True when a moof's first sample is a sync sample (keyframe). */
+function moofIsKey(moof) {
+  const i = moof.indexOf('trun');
+  if (i < 0 || i + 12 > moof.length) return false;
+  const flags = moof.readUInt32BE(i + 4) & 0xffffff;
+  let p = i + 12;                 // after version/flags and sample_count
+  if (flags & 0x1) p += 4;        // data_offset
+  if (!(flags & 0x4) || p + 4 > moof.length) return false;
+  return !(moof.readUInt32BE(p) & 0x10000);   // sample_is_non_sync_sample
+}
+
+const MSE_MIME = 'video/mp4; codecs="avc1.640029"';
+const MAX_CACHE_BYTES = 8 * 1024 * 1024;
+
+/**
+ * One H.264 re-encode of a camera's stream, shared by every MSE viewer.
+ * It keeps the fMP4 init segment and the fragments since the last keyframe
+ * (one a second), so a viewer that joins late (View on a ring alert, after
+ * the warm-up) gets a picture at once instead of waiting for the camera's
+ * next keyframe, which a doorbell may not send for a long time.
+ */
+class SharedEncoder {
+  constructor(s, ff, cfg, log, onExit) {
+    this.s = s;
+    this.log = log;
+    this.subs = new Set();
+    this.init = null;
+    this.initParts = [];
+    this.cache = [];
+    this.cacheBytes = 0;
+    this.buf = Buffer.alloc(0);
+    this.moof = null;
+    this.size = outputSize(s.info);
+    const fps = s.info.fps || 15;
+    const args = ['-hide_banner', '-loglevel', 'error',
+      '-fflags', '+genpts', '-flags', 'low_delay',
+      '-probesize', '256k', '-analyzeduration', '500000',
+      '-r', String(fps), '-f', s.info.codec === 'h265' ? 'hevc' : 'h264', '-i', 'pipe:0', '-an',
+      '-vf', fixedSizeFilter(this.size), '-pix_fmt', 'yuv420p']
+      .concat(ffmpeg.h264Encoder(ff, fps))
+      .concat(['-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-frag_duration', '250000', '-f', 'mp4', 'pipe:1']);
+    const p = this.proc = spawn(ff.path, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    p.stdin.on('error', () => {});
+    p.stdout.on('data', d => this.onOutput(d));
+    let err = '';
+    p.stderr.on('data', d => { err += d; if (err.length > 4000) err = err.slice(-2000); });
+    p.on('exit', code => {
+      if (!this.killed && code) log.warn('[live] ffmpeg (shared) exited ' + code + ': ' + err.trim().split('\n').pop());
+      this.subs.forEach(sub => sub.end());
+      this.subs.clear();
+      onExit(this);
+    });
+    log.info('[live] ' + s.serial + ' re-encoding to H.264 ' + this.size.w + 'x' + this.size.h + ' (shared)');
+    s.gop.forEach(c => this.feed(c));
+  }
+
+  feed(chunk) { if (!this.killed && this.proc.stdin.writable) this.proc.stdin.write(chunk); }
+
+  onOutput(d) {
+    this.buf = this.buf.length ? Buffer.concat([this.buf, d]) : d;
+    while (this.buf.length >= 8) {
+      const size = this.buf.readUInt32BE(0);
+      if (size < 8) { this.buf = Buffer.alloc(0); return; }   // not expected from ffmpeg
+      if (this.buf.length < size) return;
+      const box = this.buf.slice(0, size);
+      this.buf = this.buf.slice(size);
+      const type = box.toString('latin1', 4, 8);
+      if (!this.init) {
+        if (type === 'moof') { this.init = Buffer.concat(this.initParts); this.initParts = []; }
+        else { this.initParts.push(box); continue; }
+      }
+      if (type === 'moof') { this.moof = box; continue; }
+      if (type !== 'mdat' || !this.moof) continue;
+      const frag = Buffer.concat([this.moof, box]);
+      const key = moofIsKey(this.moof) || !this.cache.length && !this.sentAny;
+      this.moof = null;
+      if (key) { this.cache = []; this.cacheBytes = 0; }
+      if (this.cacheBytes + frag.length <= MAX_CACHE_BYTES) { this.cache.push(frag); this.cacheBytes += frag.length; }
+      this.sentAny = true;
+      this.subs.forEach(sub => sub.send(frag));
+    }
+  }
+
+  /**
+   * Streams init + cached fragments, then live ones, to onOutput. Starts on
+   * the next tick: the caller first tells the TV the stream type, and the
+   * TV drops video that arrives before that.
+   */
+  subscribe(onOutput, onEnd) {
+    const sub = { send() {}, end: onEnd };
+    this.subs.add(sub);
+    setImmediate(() => {
+      if (!this.subs.has(sub)) return;
+      const flush = () => {
+        // The cache holds every fragment since the last keyframe, including
+        // any queued meanwhile; queued ones before that keyframe are stale.
+        onOutput(this.init);
+        this.cache.forEach(f => onOutput(f));
+        sub.send = onOutput;
+      };
+      if (this.init) flush();
+      else sub.send = () => { if (this.init) flush(); };
+    });
+    return () => this.subs.delete(sub);
+  }
+
+  kill() {
+    this.killed = true;
+    try { this.proc.stdin.end(); } catch (e) { /* ignore */ }
+    this.proc.kill('SIGKILL');
+  }
+}
+
 class LiveManager {
   constructor(source, cfg, log) {
     this.source = source;
@@ -120,6 +233,7 @@ class LiveManager {
       if (s.gopBytes > MAX_GOP_BYTES) { s.gop = []; s.gopBytes = 0; }
     }
     s.viewers.forEach(v => v.feed(chunk));
+    if (s.enc) s.enc.feed(chunk);
   }
 
   onEnded(serial) {
@@ -140,7 +254,25 @@ class LiveManager {
       return;
     }
     this.sessions.delete(serial);
+    this.dropEncoder(s);
     s.viewers.forEach(v => v.close());
+  }
+
+  dropEncoder(s) {
+    if (s.enc) { const e = s.enc; s.enc = null; e.kill(); }
+  }
+
+  /** Re-encode this session? See `transcode` in the config. */
+  wantsTranscode(s, ff) {
+    const mode = this.cfg.transcode || 'auto';
+    return mode === 'always' ||
+      (s.info.codec === 'h265' && this.cfg.transcodeH265 !== false) ||
+      (mode === 'auto' && (ff.encoders.videotoolbox || s.paramChanges > 0));
+  }
+
+  encoder(s, ff) {
+    if (!s.enc) s.enc = new SharedEncoder(s, ff, this.cfg, this.log, e => { if (s.enc === e) s.enc = null; });
+    return s.enc;
   }
 
   addViewer(s, viewer) {
@@ -158,6 +290,7 @@ class LiveManager {
     s.idleTimer = setTimeout(() => {
       if (s.viewers.size) return;
       this.sessions.delete(s.serial);
+      this.dropEncoder(s);
       this.log.info('[live] ' + s.serial + ' stopped (no viewers)');
       this.source.stopLive(s.serial);
     }, (this.cfg.idleStopSeconds || 10) * 1000);
@@ -171,11 +304,18 @@ class LiveManager {
    */
   prewarm(serial, seconds) {
     const hold = { primed: true, feed() {}, close() {} };
+    let sess;
     return this.session(serial).then(s => {
+      sess = s;
       this.log.info('[live] ' + serial + ' warming up for ' + seconds + ' s');
       s.viewers.add(hold);
       setTimeout(() => this.removeViewer(s, hold), seconds * 1000);
-    }, err => this.log.warn('[live] warm-up of ' + serial + ' failed: ' + err.message));
+      return this.waitForKeyframe(s, 20000);
+    }).then(() => {
+      // Encode already, so View gets a picture at once.
+      const ff = ffmpeg.find(this.cfg);
+      if (ff && sess.viewers.has(hold) && this.sessions.get(serial) === sess && this.wantsTranscode(sess, ff)) this.encoder(sess, ff);
+    }).catch(err => this.log.warn('[live] warm-up of ' + serial + ' failed: ' + err.message));
   }
 
   /** Resolves once a keyframe group (SPS onwards) has arrived, or after `ms`. */
@@ -203,13 +343,25 @@ class LiveManager {
       // transcode: 'auto' (default) re-encodes when the Mac has a hardware
       // encoder, for H.265, or once a camera has changed its settings
       // mid-stream; 'always'; 'never' (copy; H.265 still per transcodeH265).
-      const mode = this.cfg.transcode || 'auto';
-      const transcode = mode === 'always' ||
-        (codec === 'h265' && this.cfg.transcodeH265 !== false) ||
-        (mode === 'auto' && (ff.encoders.videotoolbox || s.paramChanges > 0));
+      const transcode = this.wantsTranscode(s, ff);
       const size = outputSize(s.info);
+      if (format === 'mse' && transcode) {
+        const enc = this.encoder(s, ff);
+        let done = false;
+        const viewer = { primed: true, feed() {}, close: () => {
+          if (done) return;
+          done = true;
+          unsub();
+          this.removeViewer(s, viewer);
+          onClose();
+        } };
+        const unsub = enc.subscribe(onOutput, () => viewer.close());
+        this.addViewer(s, viewer);
+        this.log.info('[live] ' + serial + ' viewer joined the shared H.264 stream' + (enc.init ? ' (' + enc.cache.length + ' recent fragment(s) ready)' : ''));
+        return { mime: MSE_MIME, close: viewer.close };
+      }
       const args = ['-hide_banner', '-loglevel', 'error',
-        '-fflags', '+genpts+nobuffer', '-flags', 'low_delay',
+        '-fflags', '+genpts', '-flags', 'low_delay',
         '-probesize', '256k', '-analyzeduration', '500000',
         '-r', String(s.info.fps || 15),
         '-f', codec === 'h265' ? 'hevc' : 'h264', '-i', 'pipe:0', '-an'];
@@ -265,7 +417,7 @@ class LiveManager {
   }
 
   stopAll() {
-    this.sessions.forEach(s => { s.viewers.forEach(v => v.close()); this.source.stopLive(s.serial); });
+    this.sessions.forEach(s => { s.viewers.forEach(v => v.close()); this.dropEncoder(s); this.source.stopLive(s.serial); });
     this.sessions.clear();
   }
 }
