@@ -64,7 +64,7 @@ function startBridge(home, port, env) {
 
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
     token, idleStopSeconds: 2, devModeToken: 'abc123devmode',
-    launchOn: ['ring'], tvUrl: 'ws://127.0.0.1:' + SSAP_PORT
+    launchOn: ['ring'], tvUrl: 'ws://127.0.0.1:' + SSAP_PORT, notifyPicture: true
   }));
 
   // Stand-in for LG's Developer Mode endpoints: 40 hours left.

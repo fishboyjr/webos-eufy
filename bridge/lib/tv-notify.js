@@ -158,7 +158,7 @@ class TvNotifier {
     const launch = { camera: entityId };
     const alert = this.cfg.notifyStyle === 'alert';
     // Fetch the picture while connecting to the TV.
-    const jpegP = alert ? Promise.resolve(null)
+    const jpegP = alert || this.cfg.notifyPicture !== true ? Promise.resolve(null)
       : (e.picture ? Promise.resolve(e.picture) : this.freshPicture(e.serial, since - 2000, 3000)).then(pic => thumbnail(this.cfg, pic));
     jpegP.catch(() => {});
 
@@ -183,7 +183,7 @@ class TvNotifier {
       return;
     }
 
-    const jpeg = this.cfg.notifyPicture === false ? null : await jpegP.catch(() => null);
+    const jpeg = await jpegP.catch(() => null);
     const click = { onClick: { appId: APP_ID, params: launch } };
     const icon = jpeg ? { iconData: jpeg.toString('base64'), iconExtension: 'jpg' } : null;
     // Most to least: a TV that silently drops one form (no answer) gets the next.

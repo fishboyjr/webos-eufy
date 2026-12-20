@@ -44,6 +44,9 @@ const DEFAULTS = {
   // 'toast': small notification with the camera picture.
   // 'alert': box with View / Dismiss buttons (no picture).
   notifyStyle: 'toast',
+  // Attach the camera picture to the notification. Off: recent LG TVs never
+  // answer a notification with a picture, and stop showing the next ones.
+  notifyPicture: false,
   // Switch the TV to the Eufy app (via ares-launch) for these events, for a
   // live pop-up. This leaves whatever you were watching. Off by default.
   launchOn: [],

@@ -3,8 +3,8 @@
 /*
  * The bridge's connection to the TV, for TV notifications over other apps.
  *   node bin/tv.js pair            pair once (accept the prompt on the TV)
- *   node bin/tv.js test [picture|toast|alert]  send a test notification
- *                                  (default: with a test picture)
+ *   node bin/tv.js test [toast|alert|picture]  send a test notification
+ *                                  (picture: with a test picture attached)
  *   node bin/tv.js front           which app is on screen
  *   --host <ip>                    TV address (default: from ares-setup-device)
  */
@@ -57,7 +57,8 @@ async function main() {
   } else if (cmd === 'front') {
     console.log('On screen: ' + JSON.stringify(await n.request('ssap://com.webos.applicationManager/getForegroundAppInfo', {})));
   } else if (cmd === 'test') {
-    const kind = process.argv[3] || 'picture';
+    const kind = process.argv[3] || 'toast';
+    if (kind === 'picture') cfg.notifyPicture = true;
     cfg.notifyStyle = kind === 'alert' ? 'alert' : 'toast';
     let picture = null;
     if (kind === 'picture') {
