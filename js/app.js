@@ -444,7 +444,7 @@
     // Same camera already popped up (the bridge both sends the event and
     // relaunches the app on a ring): keep it and restart the countdown.
     if (app.popup && app.popup.camId === camId) {
-      app.popup.ends = Date.now() + secs * 1000;
+      if (!app.popup.waiting) app.popup.ends = Date.now() + secs * 1000;
       $('popup-reason').textContent = reason;
       return;
     }
@@ -467,14 +467,23 @@
       var P = live ? window.Players.types.mjpeg : window.Players.SnapshotPlayer;
       player = new P(stage, opts);
     }
-    var pop = app.popup = { camId: camId, player: player, ends: Date.now() + secs * 1000 };
+    // Live: the countdown starts once the picture shows (a battery doorbell
+    // can take 20 s to send its first frame), waiting at most 45 s for it.
+    var pop = app.popup = { camId: camId, player: player, waiting: live, secs: secs,
+      ends: Date.now() + (live ? 45 : secs) * 1000 };
+    var shown = function () {
+      if (app.popup !== pop || !pop.waiting) return;
+      pop.waiting = false;
+      pop.ends = Date.now() + secs * 1000;
+    };
 
-    player.start().catch(function () {
+    player.start().then(shown, function () {
       if (app.popup !== pop) return;
-      // MJPEG not available: fall back to snapshots.
+      // Live not available: fall back to snapshots.
       player.stop();
       pop.player = new window.Players.SnapshotPlayer(stage, opts);
       pop.player.start().catch(function () {});
+      shown();
     });
 
     $('popup-name').textContent = nameOf(camId);
@@ -484,7 +493,7 @@
 
     function tick() {
       var left = Math.max(0, Math.ceil((pop.ends - Date.now()) / 1000));
-      $('popup-countdown').textContent = left + 's';
+      $('popup-countdown').textContent = pop.waiting ? 'Connecting…' : left + 's';
       if (left <= 0) hidePopup();
     }
     tick();
@@ -498,6 +507,8 @@
     pop.player.stop();
     app.popup = null;
     $('popup').classList.add('hidden');
+    $('popup').classList.remove('portrait');
+    $('popup-stage').style.height = '';
     $('popup-stage').innerHTML = '';
   }
 
@@ -849,6 +860,16 @@
     // On-screen buttons for remotes without colour keys (and the pointer).
     $('btn-settings').addEventListener('click', function () { showScreen('settings'); });
     $('btn-reload').addEventListener('click', function () { toast('Reloading…'); connect(); });
+    // Fit the pop-up to the picture's shape: the Video Doorbell Dual sends
+    // a tall picture (its two cameras stacked), others a wide one.
+    var fitPopup = function () {
+      var m = $('popup-stage').querySelector('video, img');
+      var w = m && (m.videoWidth || m.naturalWidth), h = m && (m.videoHeight || m.naturalHeight);
+      var tall = !!(w && h && h > w * 1.05);
+      $('popup').classList.toggle('portrait', tall);
+      $('popup-stage').style.height = tall ? Math.round(Math.min(690, 480 * h / w)) + 'px' : '';
+    };
+    ['loadedmetadata', 'resize', 'load'].forEach(function (ev) { $('popup-stage').addEventListener(ev, fitPopup, true); });
     $('popup').addEventListener('click', function () {
       if (!app.popup) return;
       var idx = cameraIndex(app.popup.camId);

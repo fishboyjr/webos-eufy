@@ -213,7 +213,9 @@ body[data-screen="viewer"] #hintbar { display: none; }
 .popup-head { display: flex; align-items: center;  padding: 18px 24px; }
 .popup-name { font-size: 32px; font-weight: 600; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .popup-stage { position: relative; width: 760px; height: 427px; background: #000; }
-.popup-stage .stream { width: 100%; height: 100%; object-fit: cover; display: block; }
+.popup-stage .stream { width: 100%; height: 100%; object-fit: contain; display: block; }
+.popup.portrait { width: 480px; }
+.popup.portrait .popup-stage { width: 480px; }
 .popup-foot { padding: 16px 24px;  font-size: 22px; }
 .countdown { margin-left: auto; font-variant-numeric: tabular-nums; }
 

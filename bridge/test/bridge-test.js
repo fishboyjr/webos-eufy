@@ -137,6 +137,14 @@ function startBridge(home, port, env) {
       return v && v.currentTime > 0.3;
     }, null, { timeout: 15000 });
     check(true, 'doorbell pop-up plays live video (MSE, same stream as full screen)');
+    const shape = await page.evaluate(() => {
+      const r = document.getElementById('popup-stage').getBoundingClientRect();
+      return { tall: document.getElementById('popup').classList.contains('portrait'), w: r.width, h: r.height,
+        fit: getComputedStyle(document.querySelector('#popup-stage video')).objectFit,
+        countdown: document.getElementById('popup-countdown').textContent };
+    });
+    check(shape.tall && shape.h > shape.w && shape.fit === 'contain', 'tall doorbell picture: pop-up turns tall and shows all of it (' + Math.round(shape.w) + 'x' + Math.round(shape.h) + ')');
+    check(/^\d+s$/.test(shape.countdown) && parseInt(shape.countdown, 10) >= 28, 'pop-up countdown starts when the video shows (' + shape.countdown + ')');
     await sleep(500);
     const launches = fs.existsSync(launchLog) ? fs.readFileSync(launchLog, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [];
     const ringLaunch = launches.find(a => a.indexOf('io.github.fishboyjr.eufyviewer') !== -1);

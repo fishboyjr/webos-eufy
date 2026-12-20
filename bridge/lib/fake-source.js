@@ -82,8 +82,10 @@ class FakeSource extends EventEmitter {
     if (!this.ff) return Promise.reject(new Error('ffmpeg not found'));
     this.starts.push(serial);
     const h265 = process.env.FAKE_H265 === '1';
+    // Doorbells send a tall picture, like the Video Doorbell Dual (two cameras stacked).
+    const w = c.doorbell ? 800 : 1280, h = c.doorbell ? 1150 : 720;
     const p = spawn(this.ff.path, ['-hide_banner', '-loglevel', 'error', '-re',
-      '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=15',
+      '-f', 'lavfi', '-i', 'testsrc=size=' + w + 'x' + h + ':rate=15',
       '-c:v', h265 ? 'libx265' : 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency',
       '-pix_fmt', 'yuv420p', '-g', '15', '-bsf:v', h265 ? 'hevc_mp4toannexb' : 'h264_mp4toannexb',
       '-f', h265 ? 'hevc' : 'h264', 'pipe:1']);
@@ -94,7 +96,7 @@ class FakeSource extends EventEmitter {
     });
     // eufy takes a few seconds to start a stream; keep the test quick.
     return new Promise(resolve => setTimeout(() => resolve({
-      codec: h265 ? 'h265' : 'h264', fps: 15, width: 1280, height: 720, video: p.stdout
+      codec: h265 ? 'h265' : 'h264', fps: 15, width: w, height: h, video: p.stdout
     }), 400));
   }
 
