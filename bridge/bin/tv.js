@@ -3,7 +3,8 @@
 /*
  * The bridge's connection to the TV, for TV notifications over other apps.
  *   node bin/tv.js pair            pair once (accept the prompt on the TV)
- *   node bin/tv.js test [toast|alert|picture]  send a test notification
+ *   node bin/tv.js test [toast|alert|picture] [camera.x]  send a test notification
+ *                                  (camera.x: the camera View opens)
  *                                  (picture: with a test picture attached)
  *   node bin/tv.js front           which app is on screen
  *   node bin/tv.js style toast|alert   choose the notification style
@@ -80,7 +81,10 @@ async function main() {
         if (r.status === 0) picture = { data: r.stdout, mime: 'image/jpeg', time: Date.now() };
       }
     }
-    await n.notify({ serial: 'test', kind: 'ring', state: true, picture }, { name: 'Front Door (test)' }, 'camera.test', Date.now(), true);
+    // Optional camera for View to open, e.g. camera.doorbell (see the status page).
+    const camera = process.argv[4] || 'camera.test';
+    const name = camera === 'camera.test' ? 'Front Door (test)' : camera.replace(/^camera\./, '').replace(/_/g, ' ') + ' (test)';
+    await n.notify({ serial: 'test', kind: 'ring', state: true, picture }, { name }, camera, Date.now(), true);
     console.log('Sent. Did a notification appear on the TV?');
     if (n.pendingClose) {
       console.log('Leave the alert alone to see it close by itself (' + (cfg.alertSeconds === undefined ? 30 : cfg.alertSeconds) + ' s)...');

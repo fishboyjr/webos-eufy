@@ -137,7 +137,11 @@ class BridgeServer {
     const cam = this.cams.get(slug);
     this.log.info('[event] ' + cam.name + ': ' + e.kind + (e.state ? '' : ' ended'));
     if (this.launcher) this.launcher.onEvent(e, 'camera.' + slug);
-    if (this.notifier) this.notifier.onEvent(e, cam, 'camera.' + slug);
+    if (this.notifier && this.notifier.onEvent(e, cam, 'camera.' + slug) && cam.online !== false) {
+      // The notification's View opens this camera: have the stream ready.
+      const secs = this.cfg.prewarmSeconds === undefined ? 40 : Number(this.cfg.prewarmSeconds);
+      if (secs > 0) this.live.prewarm(e.serial, secs);
+    }
     if (!this.states[id]) this.setState(id, 'off', { friendly_name: cam.name + ' ' + k.label, device_class: k.device_class });
     this.setState(id, e.state ? 'on' : 'off');
   }

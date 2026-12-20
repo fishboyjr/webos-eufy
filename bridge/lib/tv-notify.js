@@ -143,13 +143,16 @@ class TvNotifier {
     });
   }
 
+  /** Returns true when a notification is being sent for this event. */
   onEvent(e, cam, entityId) {
-    if (!e.state || this.kinds.indexOf(e.kind) === -1) return;
+    if (!e.state || this.kinds.indexOf(e.kind) === -1) return false;
+    if (!this.paired && !this.cfg.tvUrl) return false;
     const now = Date.now();
-    if (now - (this.last.get(e.serial) || 0) < 15000) return;
+    if (now - (this.last.get(e.serial) || 0) < 15000) return false;
     this.last.set(e.serial, now);
     const go = () => this.notify(e, cam, entityId, now);
     go().catch(err => this.log.warn('[tv] notification not shown: ' + err.message));
+    return true;
   }
 
   async notify(e, cam, entityId, since, force) {

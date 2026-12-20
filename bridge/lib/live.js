@@ -163,6 +163,21 @@ class LiveManager {
     }, (this.cfg.idleStopSeconds || 10) * 1000);
   }
 
+  /**
+   * Start a camera's stream with nobody watching yet and keep it up for
+   * `seconds`, so a viewer that opens soon gets video at once. Used when a
+   * ring notification appears on the TV: the doorbell takes ~10 s to send
+   * its first frame, which now passes while the alert is on screen.
+   */
+  prewarm(serial, seconds) {
+    const hold = { primed: true, feed() {}, close() {} };
+    return this.session(serial).then(s => {
+      this.log.info('[live] ' + serial + ' warming up for ' + seconds + ' s');
+      s.viewers.add(hold);
+      setTimeout(() => this.removeViewer(s, hold), seconds * 1000);
+    }, err => this.log.warn('[live] warm-up of ' + serial + ' failed: ' + err.message));
+  }
+
   /** Resolves once a keyframe group (SPS onwards) has arrived, or after `ms`. */
   waitForKeyframe(s, ms) {
     if (s.gop.length) return Promise.resolve();

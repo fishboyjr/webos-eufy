@@ -49,6 +49,9 @@ const DEFAULTS = {
   notifyPicture: false,
   // notifyStyle 'alert': close it after this many seconds (0 = never).
   alertSeconds: 30,
+  // Start the camera's stream when a notification appears, and keep it up
+  // this long, so View shows video sooner (0 = off).
+  prewarmSeconds: 40,
   // Switch the TV to the Eufy app (via ares-launch) for these events, for a
   // live pop-up. This leaves whatever you were watching. Off by default.
   launchOn: [],

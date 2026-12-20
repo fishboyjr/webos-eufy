@@ -65,7 +65,7 @@ function startBridge(home, port, env) {
 
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
     token, idleStopSeconds: 2, devModeToken: 'abc123devmode',
-    launchOn: ['ring'], tvUrl: 'ws://127.0.0.1:' + SSAP_PORT, notifyPicture: true
+    launchOn: ['ring'], tvUrl: 'ws://127.0.0.1:' + SSAP_PORT, notifyPicture: true, prewarmSeconds: 3
   }));
 
   // Stand-in for LG's Developer Mode endpoints: 40 hours left.
@@ -152,6 +152,7 @@ function startBridge(home, port, env) {
     check(launches.length === 1 && lp.popup === true && lp.camera === 'camera.front_door' && lp.reason === 'Doorbell',
       'doorbell ring opens the app on the TV (' + JSON.stringify(lp) + ')');
     check(/\[event\] Front Door: ring/.test(bridge.log), 'bridge logs the ring');
+    check(/\[live\] T8210P0000000001 warming up/.test(bridge.log), 'ring notification warms up the doorbell stream for View');
     for (let i = 0; i < 40 && !ssap.requests.some(r => /createToast/.test(r.uri)); i++) await sleep(250);
     const toastReq = ssap.requests.find(r => /createToast/.test(r.uri));
     check(toastReq && /Someone is at the Front Door/.test(toastReq.payload.message) && toastReq.payload.iconData &&
@@ -208,6 +209,15 @@ function startBridge(home, port, env) {
     await sleep(1500);
     check(ssap.requests.filter(r => /createToast/.test(r.uri)).length === before && /Eufy app is in front/.test(bridge.log),
       'no TV notification while the Eufy app is on screen');
+
+    // The alert's View relaunches the app with {camera}: straight to live video.
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { window.PalmSystem = { launchParams: JSON.stringify({ camera: 'camera.front_door' }) }; document.dispatchEvent(new CustomEvent('webOSRelaunch', { detail: {} })); });
+    await page.waitForFunction(() => !document.getElementById('viewer').classList.contains('hidden') &&
+      document.getElementById('viewer-name').textContent === 'Front Door', null, { timeout: 5000 });
+    await page.waitForFunction(() => { const v = document.querySelector('#viewer-stage video'); return v && v.currentTime > 0.3; }, null, { timeout: 15000 });
+    check(true, 'View on the alert opens the doorbell full screen, playing');
+    await page.keyboard.press('Escape');
 
 
     // Alerts close themselves after alertSeconds.

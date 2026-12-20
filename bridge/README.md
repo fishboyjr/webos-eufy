@@ -95,6 +95,7 @@ change), the status page shows a box to type it in.
 | `notifyOn` | `["ring"]` | Events that show a TV notification over any app (live TV, Netflix, …). Add `"person"`, `"motion"`, … or `[]` for none |
 | `notifyStyle` | `"toast"` | `"toast"`: small notification. `"alert"`: a box with **View** / **Dismiss** |
 | `alertSeconds` | `30` | Close an alert by itself after this long if nobody answers it (`0` = never) |
+| `prewarmSeconds` | `40` | Start the camera's stream when its notification appears and keep it up this long, so View shows video sooner (`0` = off) |
 | `notifyPicture` | `false` | Attach the camera picture to toasts (many recent TVs can't show it) |
 | `launchOn` | `[]` | Events that switch the TV to the Eufy app for a live pop-up (leaves what you were watching) |
 | `transcode` | `"auto"` | `"auto"` re-encodes video on the Mac when it has a hardware encoder (keeps the picture steady when a camera changes size mid-stream), `"always"`, or `"never"` |
