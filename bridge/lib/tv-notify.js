@@ -79,20 +79,34 @@ class TvNotifier {
   }
 
   /** Connects (and keeps reconnecting). Resolves once paired, rejects on timeout. */
-  connect(timeoutMs) {
+  keyFile() { return path.join(config.home(), 'tv-key'); }
+
+  get paired() { return fs.existsSync(this.keyFile()); }
+
+  /**
+   * Connects (and keeps reconnecting). Resolves once paired, rejects on timeout.
+   * Only `allowPairing` (npm run bridge:pair-tv) may ask the TV to pair: the
+   * service retrying in the background would stack up prompts on the TV, and
+   * two at once fail with "403 too many pairing requests".
+   */
+  connect(timeoutMs, allowPairing) {
     if (this.connected) return Promise.resolve(this.tv);
+    if (!this.connecting && !allowPairing && !this.paired && !this.cfg.tvUrl) {
+      return Promise.reject(new Error('not paired with the TV yet: run `npm run bridge:pair-tv`'));
+    }
     if (!this.connecting) {
       const where = this.url();
       if (!where) return Promise.reject(new Error('TV address unknown: set tvHost in the bridge config, or add the TV with `npx ares-setup-device`'));
       this.connecting = import('lgtv2').then(mod => {
         const LGTV = mod.default || mod;
         const tv = this.tv = new LGTV(Object.assign({
-          keyFile: path.join(config.home(), 'tv-key'),
+          keyFile: this.keyFile(),
           learnMac: false,
           reconnect: 10000,
           timeout: 8000
         }, where));
         tv.on('connect', () => { this.connected = true; this.log.info('[tv] connected to the TV'); });
+        tv.on('key', () => this.log.info('[tv] paired with the TV'));
         tv.on('close', () => { this.connected = false; });
         tv.on('prompt', () => this.log.info('[tv] accept the "allow this device" request on the TV (one time)'));
         tv.on('error', err => {

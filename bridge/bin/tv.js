@@ -23,12 +23,30 @@ async function main() {
   if (!host) throw new Error('No TV address. Pass --host <tv ip>, or add the TV with `npx ares-setup-device` first.');
   if (arg('host')) { const saved = config.load(); saved.tvHost = cfg.tvHost; config.save(saved); }
 
-  const log = { info: m => console.log(m), warn: m => console.log(m), error: m => console.error(m) };
+  const log = {
+    info: m => console.log(m),
+    warn: m => {
+      console.log(m);
+      if (/too many pairing requests/.test(m)) {
+        console.log('  The TV is already showing a pairing request (perhaps from the bridge service).');
+        console.log('  Answer or close it on the TV, wait a minute, then run this again.');
+      }
+    },
+    error: m => console.error(m)
+  };
   const fakeSource = { picture: () => null, on() {}, removeListener() {} };
   const n = new TvNotifier(cfg, fakeSource, log);
   console.log('TV: ' + host);
   console.log('If the TV asks to allow a new device, choose Allow (the first time only).');
-  await n.connect(60000);
+  try {
+    await n.connect(60000, true);
+  } catch (e) {
+    if (n.paired) {
+      console.log('The bridge is already paired with this TV (' + n.keyFile() + ').');
+      console.log('If the TV keeps refusing, delete that file and run this again.');
+    }
+    throw e;
+  }
 
   if (cmd === 'pair') {
     console.log('Paired. The bridge can now show notifications on the TV.');

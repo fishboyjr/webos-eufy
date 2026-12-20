@@ -50,7 +50,8 @@ async function main() {
   devmode.start();
   // Connect to the TV now, so the first ring isn't slowed by it.
   if (notifier.kinds.length && (!fake || cfg.tvUrl) && notifier.url()) {
-    notifier.connect(15000).catch(err => log.warn('[tv] ' + err.message));
+    if (notifier.paired || cfg.tvUrl) notifier.connect(15000).catch(err => log.warn('[tv] ' + err.message));
+    else log.info('[tv] TV notifications are off until you pair: npm run bridge:pair-tv');
   }
   source.start().catch(err => {
     log.error('eufy: ' + err.message);
