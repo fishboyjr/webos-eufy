@@ -65,7 +65,6 @@ class TvNotifier {
     this.source = source;
     this.log = log || console;
     this.tv = null;
-    this.connected = false;
     this.last = new Map();
     this.sent = [];   // for the tests
   }
@@ -78,55 +77,58 @@ class TvNotifier {
     return host ? { host } : null;
   }
 
-  /** Connects (and keeps reconnecting). Resolves once paired, rejects on timeout. */
   keyFile() { return path.join(config.home(), 'tv-key'); }
 
   get paired() { return fs.existsSync(this.keyFile()); }
 
   /**
-   * Connects (and keeps reconnecting). Resolves once paired, rejects on timeout.
-   * Only `allowPairing` (npm run bridge:pair-tv) may ask the TV to pair: the
-   * service retrying in the background would stack up prompts on the TV, and
-   * two at once fail with "403 too many pairing requests".
+   * Opens a new connection to the TV; resolves with the client once paired.
+   * A fresh connection per notification: when another client (bridge:test-tv,
+   * a phone app) connects with the same pairing, the TV quietly stops
+   * answering the older connection, so a long-lived one goes dead.
+   * Only `allowPairing` (npm run bridge:pair-tv) may ask the TV to pair: two
+   * pairing requests at once fail with "403 too many pairing requests".
    */
-  connect(timeoutMs, allowPairing) {
-    if (this.connected) return Promise.resolve(this.tv);
-    if (!this.connecting && !allowPairing && !this.paired && !this.cfg.tvUrl) {
-      return Promise.reject(new Error('not paired with the TV yet: run `npm run bridge:pair-tv`'));
+  async connect(timeoutMs, allowPairing) {
+    if (!allowPairing && !this.paired && !this.cfg.tvUrl) {
+      throw new Error('not paired with the TV yet: run `npm run bridge:pair-tv`');
     }
-    if (!this.connecting) {
-      const where = this.url();
-      if (!where) return Promise.reject(new Error('TV address unknown: set tvHost in the bridge config, or add the TV with `npx ares-setup-device`'));
-      this.connecting = import('lgtv2').then(mod => {
-        const LGTV = mod.default || mod;
-        const tv = this.tv = new LGTV(Object.assign({
-          keyFile: this.keyFile(),
-          learnMac: false,
-          reconnect: 10000,
-          timeout: 8000
-        }, where));
-        tv.on('connect', () => { this.connected = true; this.log.info('[tv] connected to the TV'); });
-        tv.on('key', () => this.log.info('[tv] paired with the TV'));
-        tv.on('close', () => { this.connected = false; });
-        tv.on('prompt', () => this.log.info('[tv] accept the "allow this device" request on the TV (one time)'));
-        tv.on('error', err => {
-          const m = err && err.message || String(err);
-          if (m !== this.lastError) this.log.warn('[tv] ' + m);
-          this.lastError = m;
-        });
-        return tv;
-      });
-    }
-    return this.connecting.then(tv => new Promise((resolve, reject) => {
-      if (this.connected) return resolve(tv);
-      const t = setTimeout(() => { tv.removeListener('connect', ok); reject(new Error('the TV did not answer (is it on, and paired with `npm run bridge:pair-tv`?)')); }, timeoutMs || 10000);
-      const ok = () => { clearTimeout(t); resolve(tv); };
-      tv.once('connect', ok);
-    }));
+    const where = this.url();
+    if (!where) throw new Error('TV address unknown: set tvHost in the bridge config, or add the TV with `npx ares-setup-device`');
+    const mod = await import('lgtv2');
+    const LGTV = mod.default || mod;
+    const tv = new LGTV(Object.assign({
+      keyFile: this.keyFile(),
+      learnMac: false,
+      reconnect: false,
+      keepalive: false,
+      timeout: 6000
+    }, where));
+    this.tv = tv;
+    let lastError = null;
+    tv.on('key', () => this.log.info('[tv] paired with the TV'));
+    tv.on('prompt', () => this.log.info('[tv] accept the "allow this device" request on the TV (one time)'));
+    tv.on('error', err => {
+      lastError = err && err.message || String(err);
+      if (allowPairing) this.log.warn('[tv] ' + lastError);
+    });
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => {
+        try { tv.disconnect(); } catch (e) { /* ignore */ }
+        reject(new Error('the TV did not answer' + (lastError ? ' (' + lastError + ')' : ' (is it on?)')));
+      }, timeoutMs || 8000);
+      tv.once('connect', () => { clearTimeout(t); resolve(tv); });
+    });
+  }
+
+  /** Runs fn(tv) on a fresh connection, then closes it. */
+  async withTv(fn, timeoutMs) {
+    const tv = await this.connect(timeoutMs);
+    try { return await fn(tv); } finally { try { tv.disconnect(); } catch (e) { /* ignore */ } }
   }
 
   request(uri, payload) {
-    return this.connect().then(tv => tv.request(uri, payload));
+    return this.withTv(tv => tv.request(uri, payload || {}));
   }
 
   /** Waits briefly for the event's picture (eufy sends it just after the event). */
@@ -146,45 +148,58 @@ class TvNotifier {
     const now = Date.now();
     if (now - (this.last.get(e.serial) || 0) < 15000) return;
     this.last.set(e.serial, now);
-    this.notify(e, cam, entityId, now).catch(err => this.log.warn('[tv] notification not shown: ' + err.message));
+    const go = () => this.notify(e, cam, entityId, now);
+    go().catch(err => {
+      this.log.warn('[tv] notification failed (' + err.message + '), trying once more');
+      return go();
+    }).catch(err => this.log.warn('[tv] notification not shown: ' + err.message));
   }
 
   async notify(e, cam, entityId, since, force) {
-    const front = force ? {} : await this.request('ssap://com.webos.applicationManager/getForegroundAppInfo', {}).catch(() => ({}));
-    if (front && front.appId === APP_ID) {
-      this.log.info('[tv] Eufy app is in front: it shows the pop-up itself');
-      return;
-    }
     const label = LABELS[e.kind] || 'Alert';
     const message = e.kind === 'ring' ? 'Someone is at the ' + cam.name : label + ': ' + cam.name;
     const launch = { camera: entityId };
-    if (this.cfg.notifyStyle === 'alert') {
-      const params = { id: APP_ID, params: launch };
-      await this.request('ssap://system.notifications/createAlert', {
-        message,
-        buttons: [
-          { label: 'View', focus: true, onClick: 'luna://com.webos.applicationManager/launch', onclick: 'luna://com.webos.applicationManager/launch', params },
-          { label: 'Dismiss' }
-        ]
-      });
-      this.sent.push({ style: 'alert', message, launch });
-      this.log.info('[tv] alert shown: ' + message);
-      return;
-    }
-    const pic = await this.freshPicture(e.serial, since - 2000, 4000);
-    const jpeg = await thumbnail(this.cfg, pic);
-    const toast = { message: message + ' · open Eufy Cam Viewer to watch' };
-    if (jpeg) { toast.iconData = jpeg.toString('base64'); toast.iconExtension = 'jpg'; }
-    const withClick = Object.assign({}, toast, { message, onClick: { appId: APP_ID, params: launch } });
-    try {
-      await this.request('ssap://system.notifications/createToast', withClick);
-      toast.message = message;
-    } catch (err) {
-      // Some firmware refuses onClick on toasts: send it without.
-      await this.request('ssap://system.notifications/createToast', toast);
-    }
-    this.sent.push({ style: 'toast', message: toast.message, picture: !!jpeg, launch });
-    this.log.info('[tv] notification shown: ' + toast.message + (jpeg ? ' (with picture)' : ''));
+    const alert = this.cfg.notifyStyle === 'alert';
+    // Fetch the picture while connecting to the TV.
+    const jpegP = alert ? Promise.resolve(null)
+      : this.freshPicture(e.serial, since - 2000, 3000).then(pic => thumbnail(this.cfg, pic));
+    jpegP.catch(() => {});
+    await this.withTv(async tv => {
+      if (!force) {
+        const front = await tv.request('ssap://com.webos.applicationManager/getForegroundAppInfo', {}).catch(() => ({}));
+        if (front && front.appId === APP_ID) {
+          this.log.info('[tv] Eufy app is in front: it shows the pop-up itself');
+          return;
+        }
+      }
+      if (alert) {
+        const params = { id: APP_ID, params: launch };
+        await tv.request('ssap://system.notifications/createAlert', {
+          message,
+          buttons: [
+            { label: 'View', focus: true, onClick: 'luna://com.webos.applicationManager/launch', onclick: 'luna://com.webos.applicationManager/launch', params },
+            { label: 'Dismiss' }
+          ]
+        });
+        this.sent.push({ style: 'alert', message, launch });
+        this.log.info('[tv] alert shown: ' + message);
+        return;
+      }
+      const jpeg = await jpegP.catch(() => null);
+      const toast = { message: message + ' · open Eufy Cam Viewer to watch' };
+      if (jpeg) { toast.iconData = jpeg.toString('base64'); toast.iconExtension = 'jpg'; }
+      const withClick = Object.assign({}, toast, { message, onClick: { appId: APP_ID, params: launch } });
+      try {
+        await tv.request('ssap://system.notifications/createToast', withClick);
+        toast.message = message;
+      } catch (err) {
+        if (/timeout/i.test(err.message)) throw err;
+        // Some firmware refuses onClick on toasts: send it without.
+        await tv.request('ssap://system.notifications/createToast', toast);
+      }
+      this.sent.push({ style: 'toast', message: toast.message, picture: !!jpeg, launch });
+      this.log.info('[tv] notification shown: ' + toast.message + (jpeg ? ' (with picture)' : ''));
+    }, 8000);
   }
 
   close() { if (this.tv) { try { this.tv.disconnect(); } catch (e) { /* ignore */ } } }

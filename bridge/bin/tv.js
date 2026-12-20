@@ -39,7 +39,9 @@ async function main() {
   console.log('TV: ' + host);
   console.log('If the TV asks to allow a new device, choose Allow (the first time only).');
   try {
-    await n.connect(60000, true);
+    const tv = await n.connect(60000, true);
+    // The commands below open their own connection, as the bridge does.
+    if (cmd !== 'pair') { tv.disconnect(); await new Promise(r => setTimeout(r, 300)); }
   } catch (e) {
     if (n.paired) {
       console.log('The bridge is already paired with this TV (' + n.keyFile() + ').');

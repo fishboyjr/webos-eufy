@@ -48,9 +48,13 @@ function startBridge(home, port, env) {
   const SSAP_PORT = 28390;
   const ssap = { requests: [], front: 'com.webos.app.livetv' };
   const ssapServer = new WebSocket.Server({ port: SSAP_PORT });
+  // Like a real TV: once another client registers with the same key, the
+  // older connection stays open but gets no answers.
+  let latest = null;
   ssapServer.on('connection', ws => ws.on('message', raw => {
     const m = JSON.parse(raw);
-    if (m.type === 'register') return ws.send(JSON.stringify({ type: 'registered', id: m.id, payload: { 'client-key': 'k-test' } }));
+    if (m.type === 'register') { latest = ws; return ws.send(JSON.stringify({ type: 'registered', id: m.id, payload: { 'client-key': 'k-test' } })); }
+    if (ws !== latest) return;
     ssap.requests.push(m);
     const payload = /getForegroundAppInfo/.test(m.uri) ? { returnValue: true, appId: ssap.front } : { returnValue: true };
     ws.send(JSON.stringify({ type: 'response', id: m.id, payload }));
