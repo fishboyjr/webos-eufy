@@ -247,3 +247,12 @@ body[data-screen="viewer"] #hintbar { display: none; }
 @keyframes slidein { from { transform: translateY(40px); opacity: 0; } }
 @keyframes flag { 50% { box-shadow: 0 0 0 6px var(--alert); } }
 @keyframes fadeout { 0%, 90% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Settings choices: a button that steps through the options (see makePickers). */
+.form select.hidden-select { display: none; }
+.form .picker {
+  font: inherit; font-size: 30px; color: var(--text); text-align: center; cursor: pointer;
+  background: var(--panel-2); border: 3px solid var(--line); border-radius: 14px;
+  padding: 14px 20px; outline: none; width: 100%; margin-top: 10px;
+}
+.form .picker.focused { border-color: var(--focus); }

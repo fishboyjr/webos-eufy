@@ -160,6 +160,7 @@
     var ms = new MediaSource();
     var queue = [];
     var appended = false;
+    var jumped = false;
     var sb = null;
 
     video.src = URL.createObjectURL(ms);
@@ -212,8 +213,13 @@
       if (b.length) {
         var end = b.end(b.length - 1);
         var start = b.start(0);
-        if (video.currentTime < start || end - video.currentTime > 3) {
-          video.currentTime = Math.max(start, end - 0.5);
+        // Jump once to where a late-joined stream starts, then only chase
+        // the live edge if it falls 3 s behind. (Jumping again whenever
+        // currentTime < start can loop forever: the TV rounds the time it
+        // lands on to just before start, so the video never plays.)
+        if (!video.seeking && (!jumped && video.currentTime < start - 0.05 || end - video.currentTime > 3)) {
+          jumped = true;
+          video.currentTime = Math.min(end, Math.max(start + 0.1, end - 0.5));
           video.play().catch(function () {});
         }
         if (end - start > 30) {

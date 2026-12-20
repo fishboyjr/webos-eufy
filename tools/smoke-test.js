@@ -47,7 +47,12 @@ function check(cond, label) {
 
     check((await page.inputValue('#s-backend')) === 'bridge', 'eufy bridge is the default server type');
     check(await page.isVisible('#bridge-setup') && await page.isHidden('#row-go2rtc'), 'bridge mode hides go2rtc and the HA QR code');
-    await page.selectOption('#s-backend', 'ha');
+    // Choices are buttons stepped with the remote (the TV's own drop-down froze the app).
+    check(await page.isHidden('#s-backend') && /eufy bridge/.test(await page.textContent('#s-backend + .picker')), 'server type shown as a picker');
+    await page.focus('#s-backend + .picker');
+    await page.evaluate(() => document.querySelector('#s-backend + .picker').classList.add('focused'));
+    await page.keyboard.press('ArrowRight');
+    check((await page.inputValue('#s-backend')) === 'ha' && /Home Assistant/.test(await page.textContent('#s-backend + .picker')), 'right arrow picks the next choice');
     check((await page.textContent('#l-haUrl')) === 'Home Assistant URL', 'Home Assistant mode relabels the form');
 
     // Wrong token -> error message

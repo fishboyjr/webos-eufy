@@ -547,6 +547,47 @@
     }
     $('s-popupEnabled').value = String(s.popupEnabled !== false && s.popupEnabled !== 'false');
     $('s-popupSeconds').value = s.popupSeconds || 30;
+    refreshPickers();
+  }
+
+  // ------------------------------------------------------------- pickers
+  // The TV's own drop-down list (a <select>) can freeze the app when used
+  // with the remote, so each <select> is hidden behind a button: OK or
+  // right picks the next choice, left the previous one.
+  function makePickers() {
+    var sels = $('settings').querySelectorAll('select');
+    for (var i = 0; i < sels.length; i++) {
+      (function (sel) {
+        sel.classList.remove('focusable');
+        sel.classList.add('hidden-select');
+        sel.tabIndex = -1;
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'picker focusable';
+        b.pickerFor = sel;
+        b.addEventListener('click', function () { stepPicker(b, 1); });
+        sel.parentNode.insertBefore(b, sel.nextSibling);
+      })(sels[i]);
+    }
+    refreshPickers();
+  }
+
+  function stepPicker(b, delta) {
+    var sel = b.pickerFor, n = sel.options.length;
+    if (!n) return;
+    sel.selectedIndex = ((sel.selectedIndex < 0 ? 0 : sel.selectedIndex) + delta + n) % n;
+    var ev = document.createEvent('HTMLEvents');
+    ev.initEvent('change', true, false);
+    sel.dispatchEvent(ev);
+    refreshPickers();
+  }
+
+  function refreshPickers() {
+    var bs = document.querySelectorAll('.picker');
+    for (var i = 0; i < bs.length; i++) {
+      var o = bs[i].pickerFor.options[bs[i].pickerFor.selectedIndex];
+      bs[i].textContent = '\u25C0  ' + (o ? o.textContent : '') + '  \u25B6';
+    }
   }
 
   function normalizeUrl(u) {
@@ -709,6 +750,8 @@
       if (isBack(e)) {
         if (app.settings.haUrl && app.settings.haToken) showScreen('home');
         else platformBack();
+      } else if (t && t.pickerFor && (dir === 'left' || dir === 'right')) {
+        stepPicker(t, dir === 'left' ? -1 : 1);
       } else if (dir && !(typing && (dir === 'left' || dir === 'right'))) {
         moveFocus($('settings'), dir);
       } else if (code === KEY.ENTER && t && t.tagName === 'BUTTON') {
@@ -729,7 +772,6 @@
     if (handled) e.preventDefault();
   }
 
-  // A webOS <select> opens a native picker on OK; nothing to do here.
   // Keep the .focused class in sync if the pointer (Magic Remote) is used.
   function onPointerFocus(e) {
     var el = e.target.closest ? e.target.closest('.focusable') : null;
@@ -845,6 +887,7 @@
     tickClock();
     setInterval(tickClock, 15000);
 
+    makePickers();
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('mouseover', onPointerFocus);
     $('s-save').addEventListener('click', onSave);
