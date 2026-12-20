@@ -1,0 +1,20 @@
+{
+  "name": "webos-eufy-viewer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "eufy camera viewer for LG webOS TVs, powered by Home Assistant and go2rtc",
+  "scripts": {
+    "mock": "node tools/mock-ha.js",
+    "serve": "http-server -p 8080 -c-1 .",
+    "test": "node tools/smoke-test.js",
+    "package": "node tools/package.js",
+    "install-tv": "ares-install dist/io.github.fishboyjr.eufyviewer_1.0.0_all.ipk",
+    "launch": "ares-launch io.github.fishboyjr.eufyviewer",
+    "inspect": "ares-inspect --app io.github.fishboyjr.eufyviewer --open"
+  },
+  "devDependencies": {
+    "@webos-tools/cli": "^3.1.0",
+    "http-server": "^14.1.1",
+    "ws": "^8.18.0"
+  }
+}

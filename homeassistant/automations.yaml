@@ -1,0 +1,72 @@
+# Example Home Assistant automations for Eufy Cam Viewer on an LG webOS TV.
+# Replace entity ids with yours:
+#   media_player.lg_webos_tv / notify.lg_webos_tv   - from the "LG webOS TV" integration
+#   camera.front_door, binary_sensor.front_door_*   - from eufy_security
+#
+# Paste into automations.yaml (or create them in the UI and switch to YAML).
+
+# 1) Snapshot toast while the TV is on, whatever app is showing.
+#    webOS toasts cannot play video, but they can show an image icon.
+#    Needs in configuration.yaml:
+#      homeassistant:
+#        allowlist_external_dirs: [/config/www]
+- alias: "TV: doorbell snapshot toast"
+  mode: single
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.front_door_ringing
+      to: "on"
+  conditions:
+    - condition: state
+      entity_id: media_player.lg_webos_tv
+      state: "on"
+  actions:
+    - action: camera.snapshot
+      target:
+        entity_id: camera.front_door
+      data:
+        filename: /config/www/tv/front_door.jpg
+    - action: notify.lg_webos_tv
+      data:
+        message: "Someone is at the front door"
+        data:
+          icon: /config/www/tv/front_door.jpg
+
+# 2) Doorbell opens the viewer on the TV, full screen on that camera.
+#    system.launcher/launch starts the app (or brings it forward) with params;
+#    the app reads `camera`, and `popup: true` shows a corner pop-up instead.
+- alias: "TV: doorbell opens Eufy Cam Viewer"
+  mode: single
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.front_door_ringing
+      to: "on"
+  conditions:
+    - condition: state
+      entity_id: media_player.lg_webos_tv
+      state: "on"
+  actions:
+    - action: webostv.command
+      data:
+        entity_id: media_player.lg_webos_tv
+        command: system.launcher/launch
+        payload:
+          id: io.github.fishboyjr.eufyviewer
+          params:
+            camera: camera.front_door
+            popup: false
+
+# 3) While the app is open, pop up any camera from any trigger.
+#    The app listens for this event over the WebSocket API.
+- alias: "TV: package detected pop-up"
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.driveway_vehicle_detected
+      to: "on"
+  actions:
+    - event: eufy_viewer_show
+      event_data:
+        entity_id: camera.driveway
+        reason: Vehicle       # label on the pop-up
+        seconds: 45           # optional, overrides the app setting
+        # fullscreen: true    # open full screen instead of a pop-up

@@ -1,0 +1,15 @@
+{
+  "id": "io.github.fishboyjr.eufyviewer",
+  "version": "1.0.0",
+  "vendor": "webos-eufy",
+  "type": "web",
+  "main": "index.html",
+  "title": "Eufy Cam Viewer",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "bgColor": "#0b0f14",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": true,
+  "requiredACG": []
+}

@@ -1,0 +1,28 @@
+# go2rtc configuration for WebRTC / MSE in Eufy Cam Viewer.
+# With the go2rtc add-on this is the add-on's config; standalone it is go2rtc.yaml.
+
+api:
+  listen: ":1984"
+  # Required: the webOS app runs from file://, so its WebSocket requests come
+  # from a different origin. Only do this on a trusted LAN.
+  origin: "*"
+
+webrtc:
+  # Let the TV reach go2rtc directly on the LAN.
+  candidates:
+    - 192.168.1.10:8555       # your Home Assistant / go2rtc host
+    - stun:8555
+
+streams:
+  # Name each stream after the camera entity's object id (camera.front_door
+  # -> front_door), or set cameraOptions[...].go2rtc in js/config.js.
+  #
+  # eufy cameras / HomeBase with RTSP enabled in the eufy app
+  # (Camera settings > Storage > NAS (RTSP)):
+  front_door: rtsp://USER:PASS@192.168.1.50/live0
+  driveway: rtsp://USER:PASS@192.168.1.51/live0
+  #
+  # Already using go2rtc with the eufy_security integration (P2P cameras)?
+  # Open http://<go2rtc-host>:1984 to see the stream names it created and map
+  # them to camera entities with cameraOptions in js/config.js, e.g.
+  #   cameraOptions: { 'camera.backyard': { go2rtc: 'T8410P0000000000' } }

@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1920, height=1080">
+  <title>Eufy Cam Viewer</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header id="topbar">
+    <div class="brand"><span class="logo"></span>Cam Viewer</div>
+    <div id="conn" class="conn"><span class="dot"></span><span class="label">Not connected</span></div>
+    <div id="clock" class="clock"></div>
+  </header>
+
+  <main id="home" class="screen">
+    <div id="grid" class="grid"></div>
+    <div id="empty" class="empty hidden">
+      <h2 id="empty-title">No cameras yet</h2>
+      <p id="empty-text">Open Settings to connect to Home Assistant.</p>
+      <button class="btn focusable" id="empty-settings">Open settings</button>
+    </div>
+  </main>
+
+  <section id="viewer" class="screen hidden" aria-label="Live view">
+    <div id="viewer-stage" class="stage"></div>
+    <div id="viewer-overlay" class="overlay">
+      <div class="ov-top">
+        <div id="viewer-name" class="ov-name"></div>
+        <div id="viewer-method" class="pill"></div>
+      </div>
+      <div id="viewer-msg" class="ov-msg"></div>
+      <div class="ov-bottom hints">
+        <span><i class="k">◀ ▶</i>Camera</span>
+        <span><i class="k yellow"></i>Stream method</span>
+        <span><i class="k blue"></i>Sound</span>
+        <span><i class="k">BACK</i>Grid</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="settings" class="screen hidden" aria-label="Settings">
+    <div class="panel">
+      <h1>Settings</h1>
+      <div class="form">
+        <label>Home Assistant URL
+          <input id="s-haUrl" class="focusable" type="url" placeholder="http://192.168.1.10:8123" spellcheck="false">
+        </label>
+        <label>Long-lived access token
+          <input id="s-haToken" class="focusable" type="password" placeholder="Profile → Security → Long-lived access tokens" spellcheck="false">
+        </label>
+        <label><span>go2rtc URL <em>(optional, for WebRTC / MSE)</em></span>
+          <input id="s-go2rtcUrl" class="focusable" type="url" placeholder="http://192.168.1.10:1984" spellcheck="false">
+        </label>
+        <div class="row">
+          <label>Grid tiles
+            <select id="s-gridMode" class="focusable">
+              <option value="snapshot">Snapshots</option>
+              <option value="live">Live (MJPEG)</option>
+            </select>
+          </label>
+          <label>Stream preference
+            <select id="s-streamPreset" class="focusable">
+              <option value="webrtc,mse,hls,mjpeg,snapshot">WebRTC first</option>
+              <option value="mse,webrtc,hls,mjpeg,snapshot">MSE first</option>
+              <option value="hls,mjpeg,snapshot">Home Assistant HLS</option>
+              <option value="mjpeg,snapshot">MJPEG</option>
+              <option value="snapshot">Snapshots only</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <label>Motion pop-ups
+            <select id="s-popupEnabled" class="focusable">
+              <option value="true">On</option>
+              <option value="false">Off</option>
+            </select>
+          </label>
+          <label>Pop-up seconds
+            <input id="s-popupSeconds" class="focusable" type="number" min="5" max="300">
+          </label>
+        </div>
+      </div>
+      <p id="settings-msg" class="msg"></p>
+      <div class="actions">
+        <button id="s-save" class="btn primary focusable">Save &amp; connect</button>
+        <button id="s-test" class="btn focusable">Test pop-up</button>
+        <button id="s-cancel" class="btn focusable">Back</button>
+      </div>
+    </div>
+  </section>
+
+  <aside id="popup" class="popup hidden" aria-live="assertive">
+    <div class="popup-head">
+      <span id="popup-reason" class="pill alert">Motion</span>
+      <span id="popup-name" class="popup-name"></span>
+    </div>
+    <div id="popup-stage" class="popup-stage"></div>
+    <div class="popup-foot hints">
+      <span><i class="k">OK</i>Full screen</span>
+      <span><i class="k">BACK</i>Dismiss</span>
+      <span id="popup-countdown" class="countdown"></span>
+    </div>
+  </aside>
+
+  <footer id="hintbar" class="hints">
+    <span><i class="k">OK</i>Open</span>
+    <span><i class="k red"></i>Settings</span>
+    <span><i class="k green"></i>Reload</span>
+    <span><i class="k">1–9</i>Jump to camera</span>
+  </footer>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="js/config.js"></script>
+  <!-- Optional, git-ignored: Object.assign(EUFY_VIEWER_DEFAULTS, { haUrl: ..., haToken: ... }) -->
+  <script src="js/config.local.js"></script>
+  <script src="js/ha.js"></script>
+  <script src="js/players.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
