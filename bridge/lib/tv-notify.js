@@ -49,7 +49,7 @@ function thumbnail(cfg, pic) {
   if (!ff || !pic) return Promise.resolve(pic ? pic.data : null);
   return new Promise(resolve => {
     const p = spawn(ff.path, ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0',
-      '-vf', 'scale=480:-2', '-frames:v', '1', '-q:v', '5', '-f', 'mjpeg', 'pipe:1']);
+      '-vf', 'scale=' + (cfg.notifyPictureWidth || 160) + ':-2', '-frames:v', '1', '-q:v', '6', '-f', 'mjpeg', 'pipe:1']);
     const out = [];
     p.stdout.on('data', d => out.push(d));
     p.stdin.on('error', () => {});
@@ -102,7 +102,7 @@ class TvNotifier {
       learnMac: false,
       reconnect: false,
       keepalive: false,
-      timeout: 6000
+      timeout: 4000
     }, where));
     this.tv = tv;
     let lastError = null;
@@ -149,10 +149,7 @@ class TvNotifier {
     if (now - (this.last.get(e.serial) || 0) < 15000) return;
     this.last.set(e.serial, now);
     const go = () => this.notify(e, cam, entityId, now);
-    go().catch(err => {
-      this.log.warn('[tv] notification failed (' + err.message + '), trying once more');
-      return go();
-    }).catch(err => this.log.warn('[tv] notification not shown: ' + err.message));
+    go().catch(err => this.log.warn('[tv] notification not shown: ' + err.message));
   }
 
   async notify(e, cam, entityId, since, force) {
@@ -162,44 +159,52 @@ class TvNotifier {
     const alert = this.cfg.notifyStyle === 'alert';
     // Fetch the picture while connecting to the TV.
     const jpegP = alert ? Promise.resolve(null)
-      : this.freshPicture(e.serial, since - 2000, 3000).then(pic => thumbnail(this.cfg, pic));
+      : (e.picture ? Promise.resolve(e.picture) : this.freshPicture(e.serial, since - 2000, 3000)).then(pic => thumbnail(this.cfg, pic));
     jpegP.catch(() => {});
-    await this.withTv(async tv => {
-      if (!force) {
-        const front = await tv.request('ssap://com.webos.applicationManager/getForegroundAppInfo', {}).catch(() => ({}));
-        if (front && front.appId === APP_ID) {
-          this.log.info('[tv] Eufy app is in front: it shows the pop-up itself');
-          return;
-        }
-      }
-      if (alert) {
-        const params = { id: APP_ID, params: launch };
-        await tv.request('ssap://system.notifications/createAlert', {
-          message,
-          buttons: [
-            { label: 'View', focus: true, onClick: 'luna://com.webos.applicationManager/launch', onclick: 'luna://com.webos.applicationManager/launch', params },
-            { label: 'Dismiss' }
-          ]
-        });
-        this.sent.push({ style: 'alert', message, launch });
-        this.log.info('[tv] alert shown: ' + message);
+
+    if (!force) {
+      const front = await this.request('ssap://com.webos.applicationManager/getForegroundAppInfo', {}).catch(() => ({}));
+      if (front && front.appId === APP_ID) {
+        this.log.info('[tv] Eufy app is in front: it shows the pop-up itself');
         return;
       }
-      const jpeg = await jpegP.catch(() => null);
-      const toast = { message: message + ' · open Eufy Cam Viewer to watch' };
-      if (jpeg) { toast.iconData = jpeg.toString('base64'); toast.iconExtension = 'jpg'; }
-      const withClick = Object.assign({}, toast, { message, onClick: { appId: APP_ID, params: launch } });
+    }
+    if (alert) {
+      const params = { id: APP_ID, params: launch };
+      await this.request('ssap://system.notifications/createAlert', {
+        message,
+        buttons: [
+          { label: 'View', focus: true, onClick: 'luna://com.webos.applicationManager/launch', onclick: 'luna://com.webos.applicationManager/launch', params },
+          { label: 'Dismiss' }
+        ]
+      });
+      this.sent.push({ style: 'alert', message, launch });
+      this.log.info('[tv] alert shown: ' + message);
+      return;
+    }
+
+    const jpeg = this.cfg.notifyPicture === false ? null : await jpegP.catch(() => null);
+    const click = { onClick: { appId: APP_ID, params: launch } };
+    const icon = jpeg ? { iconData: jpeg.toString('base64'), iconExtension: 'jpg' } : null;
+    // Most to least: a TV that silently drops one form (no answer) gets the next.
+    const tries = [];
+    if (icon) tries.push({ what: 'with picture', payload: Object.assign({ message }, icon, click) });
+    tries.push({ what: icon ? 'without picture' : '', payload: Object.assign({ message }, click) });
+    tries.push({ what: 'plain', payload: { message: message + ' · open Eufy Cam Viewer to watch' } });
+    let lastErr = null;
+    for (const t of tries) {
       try {
-        await tv.request('ssap://system.notifications/createToast', withClick);
-        toast.message = message;
+        // Its own connection: one the TV stopped answering stays dead.
+        await this.request('ssap://system.notifications/createToast', t.payload);
+        this.sent.push({ style: 'toast', message: t.payload.message, picture: !!t.payload.iconData, launch });
+        this.log.info('[tv] notification shown: ' + t.payload.message + (t.what ? ' (' + t.what + (t.payload.iconData ? ', ' + Math.round(jpeg.length / 1024) + ' KB' : '') + ')' : ''));
+        return;
       } catch (err) {
-        if (/timeout/i.test(err.message)) throw err;
-        // Some firmware refuses onClick on toasts: send it without.
-        await tv.request('ssap://system.notifications/createToast', toast);
+        lastErr = err;
+        this.log.warn('[tv] the TV refused the notification' + (t.what ? ' ' + t.what : '') + ': ' + err.message);
       }
-      this.sent.push({ style: 'toast', message: toast.message, picture: !!jpeg, launch });
-      this.log.info('[tv] notification shown: ' + toast.message + (jpeg ? ' (with picture)' : ''));
-    }, 8000);
+    }
+    throw lastErr;
   }
 
   close() { if (this.tv) { try { this.tv.disconnect(); } catch (e) { /* ignore */ } } }

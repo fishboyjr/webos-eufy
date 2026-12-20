@@ -55,6 +55,8 @@ function startBridge(home, port, env) {
     const m = JSON.parse(raw);
     if (m.type === 'register') { latest = ws; return ws.send(JSON.stringify({ type: 'registered', id: m.id, payload: { 'client-key': 'k-test' } })); }
     if (ws !== latest) return;
+    // Some TVs never answer a toast whose picture they dislike.
+    if (ssap.dropIcons && /createToast/.test(m.uri) && m.payload && m.payload.iconData) { ssap.dropped = (ssap.dropped || 0) + 1; return; }
     ssap.requests.push(m);
     const payload = /getForegroundAppInfo/.test(m.uri) ? { returnValue: true, appId: ssap.front } : { returnValue: true };
     ws.send(JSON.stringify({ type: 'response', id: m.id, payload }));
@@ -180,10 +182,20 @@ function startBridge(home, port, env) {
     const r = await new Promise(res => http.get('http://127.0.0.1:' + PORT + '/api/camera_proxy/camera.front_door?token=nope', x => { x.resume(); res(x.statusCode); }));
     check(r === 401, 'pictures need the bridge token');
 
+    // A TV that ignores toasts with a picture still gets one without.
+    ssap.dropIcons = true;
+    const n0 = ssap.requests.filter(r => /createToast/.test(r.uri)).length;
+    await getJson(PORT, '/fake/event?camera=driveway&kind=ring');
+    for (let i = 0; i < 60 && ssap.requests.filter(r => /createToast/.test(r.uri)).length === n0; i++) await sleep(250);
+    const plain = ssap.requests.filter(r => /createToast/.test(r.uri))[n0];
+    check(ssap.dropped === 1 && plain && !plain.payload.iconData && /Driveway/.test(plain.payload.message),
+      'TV ignoring the picture still gets the notification without it');
+    ssap.dropIcons = false;
+
     // With the Eufy app in front, the app's own pop-up is enough.
     ssap.front = 'io.github.fishboyjr.eufyviewer';
     const before = ssap.requests.filter(r => /createToast/.test(r.uri)).length;
-    await getJson(PORT, '/fake/event?camera=driveway&kind=ring');
+    await getJson(PORT, '/fake/event?camera=backyard&kind=ring');
     await sleep(1500);
     check(ssap.requests.filter(r => /createToast/.test(r.uri)).length === before && /Eufy app is in front/.test(bridge.log),
       'no TV notification while the Eufy app is on screen');

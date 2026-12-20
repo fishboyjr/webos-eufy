@@ -3,7 +3,8 @@
 /*
  * The bridge's connection to the TV, for TV notifications over other apps.
  *   node bin/tv.js pair            pair once (accept the prompt on the TV)
- *   node bin/tv.js test [toast|alert]  send a test notification
+ *   node bin/tv.js test [picture|toast|alert]  send a test notification
+ *                                  (default: with a test picture)
  *   node bin/tv.js front           which app is on screen
  *   --host <ip>                    TV address (default: from ares-setup-device)
  */
@@ -56,8 +57,19 @@ async function main() {
   } else if (cmd === 'front') {
     console.log('On screen: ' + JSON.stringify(await n.request('ssap://com.webos.applicationManager/getForegroundAppInfo', {})));
   } else if (cmd === 'test') {
-    cfg.notifyStyle = process.argv[3] === 'alert' ? 'alert' : 'toast';
-    await n.notify({ serial: 'test', kind: 'ring', state: true }, { name: 'Front Door (test)' }, 'camera.test', Date.now(), true);
+    const kind = process.argv[3] || 'picture';
+    cfg.notifyStyle = kind === 'alert' ? 'alert' : 'toast';
+    let picture = null;
+    if (kind === 'picture') {
+      // A test picture, the size of a doorbell snapshot.
+      const ff = require('../lib/ffmpeg').find(cfg);
+      if (ff) {
+        const r = require('child_process').spawnSync(ff.path, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
+          '-i', 'testsrc2=size=1600x1200', '-frames:v', '1', '-f', 'mjpeg', 'pipe:1'], { maxBuffer: 20e6 });
+        if (r.status === 0) picture = { data: r.stdout, mime: 'image/jpeg', time: Date.now() };
+      }
+    }
+    await n.notify({ serial: 'test', kind: 'ring', state: true, picture }, { name: 'Front Door (test)' }, 'camera.test', Date.now(), true);
     console.log('Sent. Did a notification appear on the TV?');
   } else {
     throw new Error('Unknown command ' + cmd + ' (pair, test, front)');

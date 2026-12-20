@@ -111,7 +111,11 @@ Restart the service after editing: `node bin/service.js restart`.
   doorbell's picture. Select it (or open Eufy Cam Viewer) to watch live.
   While the Eufy app is on screen it shows its own live pop-up instead.
   Pair the bridge with the TV once: `npm run bridge:pair-tv` at the repo root,
-  then choose **Allow** on the TV. `npm run bridge:test-tv` sends a test.
+  then choose **Allow** on the TV. `npm run bridge:test-tv` sends a test
+  with a picture (`node bridge/bin/tv.js test toast` for one without). If a
+  TV never answers a notification with a picture, the bridge sends it again
+  without one; `notifyPicture: false` skips the picture altogether, and
+  `notifyPictureWidth` (default 160) sets its size.
   Every event is written to the log as `[event] <camera>: <kind>`.
 * **One eufy stream per camera**, shared by the pop-up, full screen and any
   other TV. It stops 10 seconds after the last viewer leaves.
