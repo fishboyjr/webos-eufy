@@ -1,0 +1,73 @@
+'use strict';
+/*
+ * Bridge settings, stored as JSON with owner-only permissions.
+ *   macOS:  ~/Library/Application Support/eufy-tv-bridge/config.json
+ *   other:  ~/.config/eufy-tv-bridge/config.json
+ * BRIDGE_HOME overrides the folder (used by the tests).
+ */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+
+function home() {
+  if (process.env.BRIDGE_HOME) return process.env.BRIDGE_HOME;
+  if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support', 'eufy-tv-bridge');
+  return path.join(os.homedir(), '.config', 'eufy-tv-bridge');
+}
+
+const DEFAULTS = {
+  port: 8124,
+  // Token the TV app uses for every request. Generated on first run.
+  token: '',
+  eufy: {
+    username: '',
+    password: '',
+    country: 'US',
+    trustedDeviceName: 'eufy TV bridge'
+  },
+  // Seconds a live stream may run before eufy-security-client stops it.
+  // The bridge restarts it while someone is still watching.
+  maxLivestreamSeconds: 600,
+  // Keep a stream open this long after the last viewer leaves, so flicking
+  // between cameras doesn't reconnect every time.
+  idleStopSeconds: 10,
+  // H.265 cameras: re-encode to H.264, which every webOS TV can play.
+  transcodeH265: true,
+  ffmpegPath: '',
+  // LG Developer Mode session token (npm run devmode at the repo root, or
+  // `npm run setup` here). When set, the bridge renews the session daily.
+  devModeToken: '',
+  devModeRenewHour: 4
+};
+
+function file() { return path.join(home(), 'config.json'); }
+
+function merge(base, over) {
+  const out = Object.assign({}, base);
+  Object.keys(over || {}).forEach(k => {
+    const v = over[k];
+    out[k] = v && typeof v === 'object' && !Array.isArray(v) && base[k] && typeof base[k] === 'object'
+      ? merge(base[k], v) : v;
+  });
+  return out;
+}
+
+function load() {
+  let saved = {};
+  try { saved = JSON.parse(fs.readFileSync(file(), 'utf8')); } catch (e) { /* first run */ }
+  const cfg = merge(DEFAULTS, saved);
+  if (!cfg.token) {
+    cfg.token = crypto.randomBytes(18).toString('base64url');
+    save(cfg);
+  }
+  return cfg;
+}
+
+function save(cfg) {
+  fs.mkdirSync(home(), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file(), JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
+  try { fs.chmodSync(file(), 0o600); } catch (e) { /* not supported */ }
+}
+
+module.exports = { home, file, load, save, DEFAULTS };

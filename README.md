@@ -1,14 +1,37 @@
 # Eufy Cam Viewer for LG webOS
 
-A webOS TV app that shows your eufy cameras through **Home Assistant**, with
-optional **go2rtc** WebRTC for low-latency live view, and motion/doorbell
-**pop-ups** over whatever you're watching in the app.
+A webOS TV app for your eufy cameras: a camera grid, full-screen live video,
+and motion/doorbell **pop-ups** over whatever you're watching in the app.
 
-It skips eufy's expiring web PIN and talks to the Home Assistant you already
-run on your LAN.
+It connects to one of two servers on your network:
+
+* **The eufy TV bridge** ([`bridge/`](bridge/README.md)): a small program for an
+  always-on Mac (or PC). It signs in to eufy and serves cameras, events, live
+  video and Developer Mode renewal. **No Home Assistant needed.**
+* **Home Assistant** with the eufy_security integration, optionally with go2rtc
+  for WebRTC.
 
 > Not affiliated with eufy / Anker. "eufy" is used only to describe which
 > cameras this works with.
+
+## Quick start with the bridge (Mac)
+
+On the Mac mini, with the TV on and in Developer Mode:
+
+```sh
+brew install node ffmpeg
+git clone https://github.com/fishboyjr/webos-eufy.git && cd webos-eufy
+npm install && npm run bridge:install
+npx ares-setup-device                  # add the TV (IP from the Developer Mode app)
+npx ares-novacom --device tv --getkey  # passphrase from the Developer Mode app
+npm run bridge:setup                   # eufy login, Developer Mode renewal, service, TV
+```
+
+`bridge:setup` installs the TV app if it's missing and sends it the bridge's
+address and token, so the cameras appear on the TV. Details, settings and
+troubleshooting: [bridge/README.md](bridge/README.md).
+
+The rest of this page covers the app itself and the Home Assistant option.
 
 | Grid | Doorbell pop-up | Settings |
 |---|---|---|
@@ -17,9 +40,14 @@ run on your LAN.
 ## How it works
 
 ```
-eufy cameras ──► Home Assistant (eufy_security) ──► WebSocket API ──► webOS app
-        └──────► go2rtc (RTSP / P2P) ─────────────► WebRTC or MSE ──┘
+eufy cameras ──► eufy TV bridge (Mac) ──────────────► events, pictures, MSE/MJPEG ──► webOS app
+     or      ──► Home Assistant (eufy_security) ──► WebSocket API ──────────────────┘
+        └──────► go2rtc (RTSP / P2P) ─────────────► WebRTC or MSE ──────────────────┘
 ```
+
+With the bridge, live video is MSE (fragmented MP4) or MJPEG from the bridge,
+and battery cameras are only woken when you watch them. The rest of this
+section describes the Home Assistant setup.
 
 * **Camera list, state and events** come from the Home Assistant WebSocket
   API. Cameras are found automatically (every `camera.*` entity).
@@ -57,7 +85,7 @@ eufy cameras ──► Home Assistant (eufy_security) ──► WebSocket API �
 
 The Magic Remote pointer works too.
 
-## Home Assistant setup
+## Home Assistant setup (instead of the bridge)
 
 1. **eufy cameras in HA.** Install the
    [eufy_security](https://github.com/fuatakgun/eufy_security) integration
@@ -114,7 +142,9 @@ npm run launch
 
 ## Connect the app to Home Assistant
 
-Three ways, easiest first. None needs typing with the TV remote.
+With the bridge, `npm run bridge:setup` (or `npm run setup` at the repo root)
+does this for you. For Home Assistant there are three ways, easiest first.
+None needs typing with the TV remote.
 
 ### From your phone (QR code)
 
@@ -165,8 +195,14 @@ that types into the TV, so you can paste the token there.
 
 A Developer Mode session lasts a limited time. When it runs out, the TV
 removes sideloaded apps, including this one. Pressing *Extend* in the
-Developer Mode app resets the timer. Home Assistant can do that for you every
-day:
+Developer Mode app resets the timer. The bridge or Home Assistant can do
+that for you every day.
+
+**With the bridge:** answer yes to the Developer Mode question in
+`npm run bridge:setup`. The bridge renews daily, and the TV shows a banner
+when less than 72 hours are left.
+
+**With Home Assistant:**
 
 1. With the TV on, run:
 
@@ -241,6 +277,7 @@ npm install
 npm run mock      # fake Home Assistant on :8123 (token "dev")
 npm run serve     # app on http://localhost:8080
 npm test          # headless end-to-end test against the mocks
+npm run test:bridge  # the app against the bridge with fake cameras
 ```
 
 `curl 'localhost:8123/mock/devmode?hours=20'` shows the Developer Mode
@@ -268,4 +305,5 @@ js/players.js         WebRTC / MSE / HLS / MJPEG / snapshot players + fallback
 js/app.js             UI, remote navigation, pop-ups, launch params
 homeassistant/        go2rtc config, automations, setup blueprint, Developer Mode package
 tools/                setup wizard, Developer Mode helper, mocks, smoke test, packaging
+bridge/               eufy TV bridge for a Mac/PC (see bridge/README.md)
 ```

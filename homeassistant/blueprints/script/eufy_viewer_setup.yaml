@@ -69,6 +69,7 @@ sequence:
         id: "{{ app_id }}"
         params:
           setup:
+            backend: ha
             haUrl: "{{ ha_url | trim }}"
             haToken: "{{ token | trim }}"
             go2rtcUrl: "{{ (go2rtc_url | default('', true)) | trim }}"

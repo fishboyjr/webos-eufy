@@ -12,7 +12,10 @@
     "package": "node tools/package.js",
     "install-tv": "ares-install dist/io.github.fishboyjr.eufyviewer_1.0.0_all.ipk",
     "launch": "ares-launch io.github.fishboyjr.eufyviewer",
-    "inspect": "ares-inspect --app io.github.fishboyjr.eufyviewer --open"
+    "inspect": "ares-inspect --app io.github.fishboyjr.eufyviewer --open",
+    "bridge:install": "npm --prefix bridge install",
+    "bridge:setup": "npm --prefix bridge run setup",
+    "test:bridge": "node bridge/test/bridge-test.js"
   },
   "devDependencies": {
     "@webos-tools/cli": "^3.1.0",

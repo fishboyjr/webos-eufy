@@ -12,7 +12,7 @@
     BACK: 461, ESC: 27, BACKSPACE: 8,
     RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406
   };
-  var TRIGGER_RE = /(motion|person|pet|vehicle|crying|sound|ring|doorbell|press)/;
+  var TRIGGER_RE = /(motion|person|pet|vehicle|crying|sound|ring|doorbell|press|package|loitering)/;
 
   var $ = function (id) { return document.getElementById(id); };
 
@@ -48,6 +48,9 @@
     app.settings = loadSettings();
   }
 
+  function isBridge() { return app.settings.backend === 'bridge'; }
+  function serverName() { return isBridge() ? 'the eufy bridge' : 'Home Assistant'; }
+
   function camOpts(id) {
     return (app.settings.cameraOptions || {})[id] || {};
   }
@@ -65,12 +68,14 @@
     var s = app.settings;
     if (!s.haUrl || !s.haToken) {
       setConn('off', 'Not configured');
-      showEmpty('Welcome', 'Enter your Home Assistant address and a long-lived access token to get started.');
+      showEmpty('Welcome', isBridge()
+        ? 'Enter the eufy bridge address and token (run npm run setup on the Mac to send them automatically).'
+        : 'Enter your Home Assistant address and a long-lived access token to get started.');
       showScreen('settings');
       return Promise.resolve();
     }
     setConn('busy', 'Connecting…');
-    var ha = app.ha = new window.HAClient(s.haUrl, s.haToken);
+    var ha = app.ha = new window.HAClient(s.haUrl, s.haToken, isBridge() ? 'the eufy bridge' : 'Home Assistant');
 
     ha.on('open', function () {
       setConn('ok', hostOf(s.haUrl));
@@ -80,7 +85,7 @@
     ha.on('close', function (info) {
       if (app.ha !== ha) return;
       setConn(ha.closedByUser ? 'off' : 'busy', ha.closedByUser ? 'Disconnected' : 'Reconnecting…');
-      if (info && info.wasConnected) toast('Lost connection to Home Assistant');
+      if (info && info.wasConnected) toast('Lost connection to ' + serverName());
     });
 
     return ha.connect().catch(function (err) {
@@ -188,6 +193,8 @@
     if (/pet/.test(triggerId)) return 'Pet';
     if (/vehicle/.test(triggerId)) return 'Vehicle';
     if (/crying|sound/.test(triggerId)) return 'Sound';
+    if (/package/.test(triggerId)) return 'Package';
+    if (/loitering/.test(triggerId)) return 'Loitering';
     return 'Motion';
   }
 
@@ -224,7 +231,7 @@
       fired = ns.state === 'on' && (!os || os.state !== 'on');
     }
     if (!fired) return;
-    flagTile(cam);
+    flagTile(cam, reasonFor(id));
     showPopup(cam, reasonFor(id));
   }
 
@@ -236,9 +243,10 @@
     showPopup(cam, d.reason || d.message || 'Alert', d.seconds);
   }
 
-  function flagTile(cam) {
+  function flagTile(cam, reason) {
     var tile = document.querySelector('.tile[data-id="' + cam + '"]');
     if (!tile) return;
+    tile.querySelector('.badge').textContent = reason || 'Motion';
     tile.classList.remove('flag');
     void tile.offsetWidth; // restart animation
     tile.classList.add('flag');
@@ -266,7 +274,9 @@
     var grid = $('grid');
     grid.innerHTML = '';
     if (!app.cameras.length) {
-      showEmpty('No cameras found', 'Home Assistant has no camera entities. Set up the eufy_security integration (or go2rtc) first.');
+      showEmpty('No cameras found', isBridge()
+        ? 'The eufy bridge has no cameras yet. Open its status page on the Mac (http://localhost:8124) to check the eufy login.'
+        : 'Home Assistant has no camera entities. Set up the eufy_security integration (or go2rtc) first.');
       return;
     }
     $('empty').classList.add('hidden');
@@ -357,18 +367,24 @@
     var stage = $('viewer-stage');
     stage.innerHTML = '';
     var s = app.settings;
+    var bridge = isBridge();
     var player = app.viewer = new window.Players.LivePlayer(stage, {
-      order: (s.streamOrder || []).slice(),
+      // The bridge serves MSE (fMP4) and MJPEG itself, at its own address.
+      order: (s.streamOrder || []).filter(function (m) { return !bridge || (m !== 'webrtc' && m !== 'hls'); }),
       ha: app.ha,
       entityId: cam.id,
       getState: function () { return app.states[cam.id]; },
-      go2rtcUrl: s.go2rtcUrl,
+      go2rtcUrl: bridge ? s.haUrl : s.go2rtcUrl,
+      go2rtcToken: bridge ? s.haToken : '',
       src: camOpts(cam.id).go2rtc || objectId(cam.id),
       interval: 1,
       onStatus: function (status, method) {
         if (app.viewer !== player) return;
         $('viewer-method').textContent = method.toUpperCase();
-        viewerMsg(status === 'connecting' ? 'Connecting via ' + method.toUpperCase() + '…' : '');
+        var st = app.states[cam.id];
+        var offline = !st || st.state === 'unavailable';
+        if (status === 'connecting') viewerMsg('Connecting via ' + method.toUpperCase() + '…');
+        else viewerMsg(offline && method === 'snapshot' ? 'Camera offline · showing the last picture' : '');
       }
     });
 
@@ -428,7 +444,9 @@
     var secs = parseInt(seconds || s.popupSeconds, 10) || 30;
     var stage = $('popup-stage');
     stage.innerHTML = '';
-    var live = s.popupLive !== false && s.popupLive !== 'false';
+    var live = s.popupLive === 'auto' || s.popupLive === undefined
+      ? (!isBridge() || reason === 'Doorbell')
+      : s.popupLive !== false && s.popupLive !== 'false';
     var P = live ? window.Players.types.mjpeg : window.Players.SnapshotPlayer;
     var opts = { ha: app.ha, getState: function () { return app.states[camId]; }, interval: 1 };
     var player = new P(stage, opts);
@@ -467,8 +485,23 @@
   }
 
   // ------------------------------------------------------------ settings
+  /** Relabel the settings form for the chosen server type. */
+  function applyBackendUi() {
+    var bridge = $('s-backend').value === 'bridge';
+    $('l-haUrl').textContent = bridge ? 'eufy bridge URL' : 'Home Assistant URL';
+    $('l-haToken').textContent = bridge ? 'Bridge token' : 'Long-lived access token';
+    $('s-haUrl').placeholder = bridge ? 'http://192.168.1.20:8124' : 'http://192.168.1.10:8123';
+    $('s-haToken').placeholder = bridge ? 'Shown on the bridge status page' : 'Profile → Security → Long-lived access tokens';
+    $('row-go2rtc').classList.toggle('hidden', bridge);
+    $('phone-setup').classList.toggle('hidden', bridge);
+    $('bridge-setup').classList.toggle('hidden', !bridge);
+    if (!bridge) renderSetupQr();
+  }
+
   function fillSettings() {
     var s = app.settings;
+    $('s-backend').value = s.backend === 'ha' ? 'ha' : 'bridge';
+    applyBackendUi();
     $('s-haUrl').value = s.haUrl || '';
     $('s-haToken').value = s.haToken || '';
     $('s-go2rtcUrl').value = s.go2rtcUrl || '';
@@ -502,6 +535,7 @@
     }
     var prev = app.settings;
     saveSettings({
+      backend: $('s-backend').value,
       haUrl: haUrl,
       haToken: token,
       go2rtcUrl: normalizeUrl($('s-go2rtcUrl').value),
@@ -512,7 +546,7 @@
     });
     settingsMsg('Saved.', false);
     showScreen('home');
-    if (prev.haUrl !== haUrl || prev.haToken !== token || !app.ha || !app.ha.connected) {
+    if (prev.haUrl !== haUrl || prev.haToken !== token || prev.backend !== app.settings.backend || !app.ha || !app.ha.connected) {
       connect();
     } else {
       renderGrid();
@@ -537,7 +571,6 @@
     document.body.setAttribute('data-screen', name);
     if (name === 'settings') {
       fillSettings();
-      renderSetupQr();
       settingsMsg(message || '', !!message);
       focus($('s-haUrl'));
     } else if (name === 'home') {
@@ -691,10 +724,12 @@
     var haUrl = normalizeUrl(setup.haUrl || setup.ha_url);
     var token = String(setup.haToken || setup.token || '').trim();
     if (!haUrl || !token) {
-      toast('Setup from Home Assistant is missing the URL or token');
+      toast('Setup is missing the URL or token');
       return false;
     }
     var changes = { haUrl: haUrl, haToken: token };
+    // The Home Assistant setup script predates the bridge and sends no backend.
+    changes.backend = setup.backend === 'bridge' ? 'bridge' : 'ha';
     var g2r = setup.go2rtcUrl !== undefined ? setup.go2rtcUrl : setup.go2rtc_url;
     if (g2r) changes.go2rtcUrl = normalizeUrl(g2r); // blank keeps the current one
     saveSettings(changes);
@@ -784,6 +819,7 @@
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('mouseover', onPointerFocus);
     $('s-save').addEventListener('click', onSave);
+    $('s-backend').addEventListener('change', applyBackendUi);
     $('s-cancel').addEventListener('click', function () {
       if (app.settings.haUrl && app.settings.haToken) showScreen('home');
     });

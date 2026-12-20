@@ -45,6 +45,11 @@ function check(cond, label) {
     await page.goto('file://' + path.join(ROOT, 'index.html'));
     check(await page.isVisible('#settings'), 'settings shown on first run');
 
+    check((await page.inputValue('#s-backend')) === 'bridge', 'eufy bridge is the default server type');
+    check(await page.isVisible('#bridge-setup') && await page.isHidden('#row-go2rtc'), 'bridge mode hides go2rtc and the HA QR code');
+    await page.selectOption('#s-backend', 'ha');
+    check((await page.textContent('#l-haUrl')) === 'Home Assistant URL', 'Home Assistant mode relabels the form');
+
     // Wrong token -> error message
     await page.fill('#s-haUrl', 'localhost:' + PORT);
     await page.fill('#s-haToken', 'wrong');

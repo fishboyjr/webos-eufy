@@ -7,6 +7,12 @@
  * the token gives full access to your Home Assistant.
  */
 window.EUFY_VIEWER_DEFAULTS = {
+  // What the app connects to:
+  //   'bridge' - the eufy TV bridge (bridge/ folder) on an always-on Mac or PC
+  //   'ha'     - Home Assistant with the eufy_security integration
+  // haUrl / haToken below are then the bridge's URL and token.
+  backend: 'bridge',
+
   // Home Assistant base URL as the TV sees it (LAN address, no trailing slash).
   haUrl: '',            // e.g. 'http://192.168.1.10:8123'
 
@@ -51,7 +57,10 @@ window.EUFY_VIEWER_DEFAULTS = {
   // sensors with motion/person/ring/doorbell in their id that share a device
   // (or a name prefix) with a camera.
   popupTriggers: {},    // e.g. { 'binary_sensor.front_door_ringing': 'camera.front_door' }
-  popupLive: true,      // live MJPEG in the pop-up instead of snapshots
+  // Live video in the pop-up instead of the event picture: true, false, or
+  // 'auto' = always with Home Assistant; with the bridge only for doorbell
+  // rings, because each live view wakes a battery camera.
+  popupLive: 'auto',
 
   // An automation can fire this HA event to pop up any camera:
   //   event: eufy_viewer_show   event_data: { entity_id: camera.front_door }

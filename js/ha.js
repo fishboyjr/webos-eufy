@@ -11,9 +11,10 @@
 (function (global) {
   'use strict';
 
-  function HAClient(baseUrl, token) {
+  function HAClient(baseUrl, token, label) {
     this.baseUrl = String(baseUrl || '').replace(/\/+$/, '');
     this.token = token;
+    this.label = label || 'Home Assistant';
     this.ws = null;
     this.nextId = 1;
     this.pending = {};        // id -> {resolve, reject}
@@ -80,7 +81,7 @@
       };
 
       ws.onerror = function () {
-        if (!settled) { settled = true; reject(new Error('Cannot reach Home Assistant at ' + self.baseUrl)); }
+        if (!settled) { settled = true; reject(new Error('Cannot reach ' + self.label + ' at ' + self.baseUrl)); }
         self.emit('error');
       };
 

@@ -127,4 +127,4 @@ if (require.main === module) {
   main().catch(err => { console.error(err.message); process.exitCode = 1; });
 }
 
-module.exports = { parseRemaining };
+module.exports = { parseRemaining, readTokenFromTv };

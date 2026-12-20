@@ -45,20 +45,11 @@
       <div class="panel-main">
       <h1>Settings</h1>
       <div class="form">
-        <label>Home Assistant URL
-          <input id="s-haUrl" class="focusable" type="url" placeholder="http://192.168.1.10:8123" spellcheck="false">
-        </label>
-        <label>Long-lived access token
-          <input id="s-haToken" class="focusable" type="password" placeholder="Profile → Security → Long-lived access tokens" spellcheck="false">
-        </label>
-        <label><span>go2rtc URL <em>(optional, for WebRTC / MSE)</em></span>
-          <input id="s-go2rtcUrl" class="focusable" type="url" placeholder="http://192.168.1.10:1984" spellcheck="false">
-        </label>
         <div class="row">
-          <label>Grid tiles
-            <select id="s-gridMode" class="focusable">
-              <option value="snapshot">Snapshots</option>
-              <option value="live">Live (MJPEG)</option>
+          <label>Connect to
+            <select id="s-backend" class="focusable">
+              <option value="bridge">eufy bridge (Mac / PC)</option>
+              <option value="ha">Home Assistant</option>
             </select>
           </label>
           <label>Stream preference
@@ -71,7 +62,22 @@
             </select>
           </label>
         </div>
+        <label><span id="l-haUrl">Home Assistant URL</span>
+          <input id="s-haUrl" class="focusable" type="url" placeholder="http://192.168.1.10:8123" spellcheck="false">
+        </label>
+        <label><span id="l-haToken">Long-lived access token</span>
+          <input id="s-haToken" class="focusable" type="password" placeholder="Profile → Security → Long-lived access tokens" spellcheck="false">
+        </label>
+        <label id="row-go2rtc"><span>go2rtc URL <em>(optional, for WebRTC / MSE)</em></span>
+          <input id="s-go2rtcUrl" class="focusable" type="url" placeholder="http://192.168.1.10:1984" spellcheck="false">
+        </label>
         <div class="row">
+          <label>Grid tiles
+            <select id="s-gridMode" class="focusable">
+              <option value="snapshot">Snapshots</option>
+              <option value="live">Live (MJPEG)</option>
+            </select>
+          </label>
           <label>Motion pop-ups
             <select id="s-popupEnabled" class="focusable">
               <option value="true">On</option>
@@ -98,6 +104,16 @@
           <li>In Home Assistant, create a long-lived token (Profile → Security).</li>
           <li>Run the script, paste the token, and choose this TV. Settings arrive here automatically.</li>
         </ol>
+        <p class="tip">Or type here with the keyboard in the LG ThinQ phone app.</p>
+      </div>
+      <div class="panel-side hidden" id="bridge-setup">
+        <h2>Set up from your Mac</h2>
+        <ol>
+          <li>On the Mac running the eufy bridge, open Terminal in the <b>webos-eufy</b> folder.</li>
+          <li>Run <b>npm run setup</b>.</li>
+          <li>It finds the bridge and sends its address and token to this TV.</li>
+        </ol>
+        <p class="tip">The bridge's status page, on the Mac: http://localhost:8124</p>
         <p class="tip">Or type here with the keyboard in the LG ThinQ phone app.</p>
       </div>
     </div>

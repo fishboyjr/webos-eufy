@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 /*
- * Set up Eufy Cam Viewer from a computer: checks Home Assistant and go2rtc,
- * then sends the settings to the app on the TV (no typing on the remote).
+ * Set up Eufy Cam Viewer from a computer: checks the eufy bridge (or Home
+ * Assistant and go2rtc), then sends the settings to the app on the TV (no typing on the remote).
  *
  *   npm run setup
  *   npm run setup -- --ha-url http://192.168.1.10:8123 --token XXX \
  *                    --go2rtc http://192.168.1.10:1984 --device tv --yes
  *
  * Options:
- *   --ha-url URL     Home Assistant URL as the TV reaches it
- *   --token TOKEN    long-lived access token (otherwise asked, hidden)
+ *   --server bridge|ha   the eufy TV bridge (bridge/ folder) or Home Assistant
+ *                        (default: ask; the bridge if it runs on this machine)
+ *   --ha-url URL     bridge / Home Assistant URL as the TV reaches it
+ *   --token TOKEN    bridge token or HA long-lived token (otherwise asked, hidden;
+ *                    read from the bridge's config when it runs here)
  *   --go2rtc URL     go2rtc URL, or "none" (default: probe HA host :1984)
  *   --device NAME    ares device name (default: the ares default device)
  *   --save           also write js/config.local.js (baked into the next package)
@@ -43,24 +46,29 @@ const YES = !!opt('yes');
 
 // ------------------------------------------------------------- prompting
 let rl = null;
+const lines = [];      // answers typed (or piped) before a question was asked
+let waiting = null;
 function iface() {
   if (!rl) {
     rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: !!process.stdin.isTTY });
     rl._writeToOutput = function (s) { if (!rl.muted) rl.output.write(s); };
+    rl.on('line', l => { if (waiting) { const w = waiting; waiting = null; w(l); } else lines.push(l); });
+    rl.on('close', () => { if (waiting) { const w = waiting; waiting = null; w(''); } });
   }
   return rl;
 }
 function ask(question, def, hidden) {
-  if (YES && def !== undefined) return Promise.resolve(def);
+  if (typeof YES !== 'undefined' && YES && def !== undefined) return Promise.resolve(def);
   return new Promise(resolve => {
     const r = iface();
     r.output.write(question + (def ? ' [' + def + ']' : '') + ': ');
     r.muted = !!hidden;
-    r.question('', answer => {
+    const done = answer => {
       r.muted = false;
-      if (hidden) r.output.write('\n');
-      resolve(answer.trim() || def || '');
-    });
+      if (hidden || !process.stdin.isTTY) r.output.write('\n');
+      resolve(String(answer).trim() || def || '');
+    };
+    if (lines.length) done(lines.shift()); else waiting = done;
   });
 }
 async function confirm(question, def) {
@@ -152,13 +160,7 @@ function ares(tool, args) {
 function withDevice(args, device) { return device ? ['--device', device].concat(args) : args; }
 
 // ------------------------------------------------------------------ main
-async function main() {
-  if (opt('help') || opt('h')) {
-    console.log(fs.readFileSync(__filename, 'utf8').split('*/')[0]);
-    return;
-  }
-  console.log('Eufy Cam Viewer setup');
-
+async function setupHa() {
   // 1. Home Assistant
   let haUrl = normalizeUrl(opt('ha-url') || await ask('Home Assistant URL (as the TV reaches it)', 'http://homeassistant.local:8123'));
   let token = typeof opt('token') === 'string' ? opt('token') : await ask('Long-lived access token (input hidden)', undefined, true);
@@ -171,7 +173,7 @@ async function main() {
   } catch (e) {
     fail('Home Assistant: ' + e.message);
     process.exitCode = 1;
-    return;
+    return null;
   }
   const cams = ha.states.filter(s => s.entity_id.startsWith('camera.'));
   ok('Connected (Home Assistant ' + ha.version + ')');
@@ -209,7 +211,76 @@ async function main() {
     }
   }
 
-  const setup = { haUrl, haToken: token, go2rtcUrl: g2r };
+  return { backend: 'ha', haUrl, haToken: token, go2rtcUrl: g2r };
+}
+
+/** The eufy TV bridge's config, when it runs on this machine. */
+function localBridge() {
+  try {
+    const file = require('../bridge/lib/config').file();
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) { return null; }
+}
+
+function lanAddress() {
+  const ifs = require('os').networkInterfaces();
+  const names = Object.keys(ifs).sort((a, b) => (a === 'en0' ? -1 : b === 'en0' ? 1 : a.localeCompare(b)));
+  for (const n of names) {
+    for (const a of ifs[n] || []) {
+      if (a.family === 'IPv4' && !a.internal && !/^169\.254\./.test(a.address)) return a.address;
+    }
+  }
+  return '127.0.0.1';
+}
+
+async function setupBridge() {
+  const local = localBridge();
+  const port = (local && local.port) || 8124;
+  const def = 'http://' + lanAddress() + ':' + port;
+  const url = normalizeUrl(opt('ha-url') || await ask('eufy bridge URL (as the TV reaches it)', def));
+  let token = typeof opt('token') === 'string' ? opt('token') : (local && local.token) || '';
+  if (!token) token = await ask('Bridge token (shown on the bridge status page)', undefined, true);
+  if (!token) throw new Error('A bridge token is required: run `npm run setup` in the bridge folder first.');
+  if (/^http:\/\/(localhost|127\.)/.test(url)) warn('The TV cannot reach localhost: use this Mac\'s network address.');
+
+  console.log('\nChecking the eufy bridge at ' + url + ' …');
+  let br;
+  try {
+    br = await checkHa(url, token);
+  } catch (e) {
+    fail('eufy bridge: ' + e.message);
+    console.log(/rejected/.test(e.message)
+      ? '    The token is on the bridge status page (http://localhost:' + port + '/ on the bridge Mac).'
+      : '    Is it running? `npm run status` in the bridge folder.');
+    process.exitCode = 1;
+    return null;
+  }
+  const cams = br.states.filter(s => s.entity_id.startsWith('camera.'));
+  ok('Connected (' + br.version + ')');
+  if (cams.length) ok(cams.length + ' camera' + (cams.length === 1 ? '' : 's') + ': ' + cams.map(c => c.attributes.friendly_name).join(', '));
+  else warn('No cameras yet: check the eufy login on the bridge status page (http://localhost:' + port + '/).');
+  return { backend: 'bridge', haUrl: url, haToken: token };
+}
+
+async function main() {
+  if (opt('help') || opt('h')) {
+    console.log(fs.readFileSync(__filename, 'utf8').split('*/')[0]);
+    return;
+  }
+  console.log('Eufy Cam Viewer setup');
+
+  // 1. What to connect to
+  let server = opt('server');
+  if (server !== 'bridge' && server !== 'ha') {
+    const bridgeHere = await getJson('http://127.0.0.1:' + ((localBridge() || {}).port || 8124) + '/bridge/info').then(r => r && r.bridge, () => false);
+    if (opt('ha-url') && !bridgeHere) server = 'ha';
+    else {
+      const a = await ask('Connect the TV to (1) the eufy bridge or (2) Home Assistant', bridgeHere ? '1' : '2');
+      server = a === '2' || /^h/i.test(a) ? 'ha' : 'bridge';
+    }
+  }
+  const setup = server === 'bridge' ? await setupBridge() : await setupHa();
+  if (!setup) return;
 
   // 3. Optional: bake into config.local.js
   if (opt('save') || (!YES && await confirm('\nAlso save to js/config.local.js (included in future packages)?', false))) {
@@ -251,7 +322,9 @@ async function main() {
     return;
   }
   ok('Done. The app on the TV should show your cameras now.');
-  console.log('\nNext: `npm run devmode` keeps Developer Mode from expiring (see README).');
+  console.log(setup.backend === 'bridge'
+    ? '\nDeveloper Mode renewal: answer yes to it in `npm run setup` in the bridge folder.'
+    : '\nNext: `npm run devmode` keeps Developer Mode from expiring (see README).');
 }
 
 main().then(() => { if (rl) rl.close(); }, err => {

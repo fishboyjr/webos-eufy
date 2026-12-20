@@ -1,0 +1,157 @@
+#!/usr/bin/env node
+/*
+ * End-to-end: the webOS app (headless Chromium) against the bridge running
+ * with fake cameras. Needs ffmpeg with libx264 (and libx265 for the H.265
+ * check) and Playwright, both available in the repo's dev setup.
+ *   npm test   (in bridge/)
+ */
+'use strict';
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const SHOTS = process.env.SHOTS || path.join(ROOT, 'dist', 'shots');
+const PORT = 28300;
+const LGE_PORT = 28301;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function check(cond, label) {
+  if (!cond) throw new Error('FAIL: ' + label);
+  console.log('ok  -', label);
+}
+function getJson(port, p) {
+  return new Promise((res, rej) => http.get({ host: '127.0.0.1', port, path: p }, r => {
+    let b = ''; r.on('data', d => { b += d; }); r.on('end', () => { try { res(JSON.parse(b)); } catch (e) { res(b); } });
+  }).on('error', rej));
+}
+function startBridge(home, port, env) {
+  const p = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'bridge.js'), '--fake', '--port', String(port)],
+    { env: Object.assign({}, process.env, { BRIDGE_HOME: home }, env || {}) });
+  p.log = '';
+  p.stdout.on('data', d => { p.log += d; });
+  p.stderr.on('data', d => { p.log += d; });
+  return p;
+}
+
+(async () => {
+  let chromium;
+  try { chromium = require('playwright').chromium; } catch (e) {
+    chromium = require(require.resolve('playwright', { paths: [ROOT, '/opt/node22/lib/node_modules'] })).chromium;
+  }
+  fs.mkdirSync(SHOTS, { recursive: true });
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-test-'));
+  const token = 'test-token-123';
+  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
+    token, idleStopSeconds: 2, devModeToken: 'abc123devmode'
+  }));
+
+  // Stand-in for LG's Developer Mode endpoints: 40 hours left.
+  const lge = http.createServer((q, r) => {
+    r.end(q.url.indexOf('Check') !== -1
+      ? '{"result":"success","errorCode":"200","errorMsg":"40:00:00"}'
+      : '{"result":"success","errorCode":"200","errorMsg":"Success"}');
+  }).listen(LGE_PORT);
+
+  const bridge = startBridge(home, PORT, { LGE_DEVMODE_BASE: 'http://127.0.0.1:' + LGE_PORT, DEVMODE_RENEW_DELAY: '1' });
+  let bridge265 = null;
+  const browser = await chromium.launch();
+  const errors = [];
+  try {
+    await sleep(1500);
+    const info = await getJson(PORT, '/bridge/info');
+    check(info.bridge === true && info.cameras === 3, 'bridge is up with 3 fake cameras');
+
+    const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+    page.on('pageerror', e => errors.push(e.message));
+    const params = { setup: { backend: 'bridge', haUrl: 'http://127.0.0.1:' + PORT, haToken: token } };
+    await page.goto('file://' + path.join(ROOT, 'index.html') + '?params=' + encodeURIComponent(JSON.stringify(params)));
+    await page.waitForSelector('.tile', { timeout: 5000 });
+    check((await page.$$('.tile')).length === 3, 'app shows the bridge cameras');
+    check(await page.isVisible('.tile[data-id="camera.backyard"].offline'), 'offline camera is marked');
+    await page.waitForFunction(() => {
+      const img = document.querySelector('.tile[data-id="camera.front_door"] img');
+      return img && img.complete && img.naturalWidth > 0;
+    }, null, { timeout: 5000 });
+    check(true, 'tiles show the latest eufy event pictures');
+    await page.waitForSelector('#devmode:not(.hidden)', { timeout: 5000 });
+    check(/40 h/.test(await page.textContent('#devmode')), 'bridge renews Developer Mode and the TV shows the time left');
+    await page.screenshot({ path: path.join(SHOTS, 'bridge-1-grid.png') });
+
+    // Motion on a camera: pop-up with the event picture, no live stream (battery).
+    await getJson(PORT, '/fake/event?camera=driveway&kind=motion');
+    await page.waitForSelector('#popup:not(.hidden)', { timeout: 3000 });
+    check((await page.textContent('#popup-reason')) === 'Motion' && (await page.textContent('#popup-name')) === 'Driveway', 'motion pop-up for Driveway');
+    await sleep(800);
+    let stats = await getJson(PORT, '/fake/stats');
+    check(stats.starts.length === 0, 'motion pop-up does not wake the camera for a live stream');
+    await page.keyboard.press('Escape');
+
+    // Doorbell ring: pop-up with live MJPEG from the bridge.
+    await getJson(PORT, '/fake/event?camera=front_door&kind=ring');
+    await page.waitForSelector('#popup:not(.hidden)', { timeout: 3000 });
+    check((await page.textContent('#popup-reason')) === 'Doorbell', 'doorbell pop-up');
+    await page.waitForFunction(() => {
+      const img = document.querySelector('#popup-stage img');
+      return img && /camera_proxy_stream/.test(img.src) && img.naturalWidth > 0;
+    }, null, { timeout: 15000 });
+    check(true, 'doorbell pop-up plays live MJPEG');
+    await page.screenshot({ path: path.join(SHOTS, 'bridge-2-ring.png') });
+
+    // OK -> full screen via MSE (the doorbell stream is shared, already running).
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.getElementById('viewer-method').textContent === 'MSE', null, { timeout: 15000 });
+    const t0 = await page.evaluate(() => document.querySelector('#viewer-stage video').currentTime);
+    await sleep(2000);
+    const t1 = await page.evaluate(() => document.querySelector('#viewer-stage video').currentTime);
+    check(t1 > t0, 'full-screen MSE video is playing (' + t0.toFixed(2) + 's -> ' + t1.toFixed(2) + 's)');
+    stats = await getJson(PORT, '/fake/stats');
+    check(stats.starts.filter(s => s === 'T8210P0000000001').length === 1, 'pop-up and full screen share one eufy stream');
+    await page.screenshot({ path: path.join(SHOTS, 'bridge-3-viewer.png') });
+
+    await page.keyboard.press('Escape');
+    await sleep(3500);
+    stats = await getJson(PORT, '/fake/stats');
+    check(stats.stops.indexOf('T8210P0000000001') !== -1 && stats.live.length === 0, 'eufy stream stops after the last viewer leaves');
+
+    // Offline camera: clear message, no hang.
+    await page.keyboard.press('1'); // Backyard (alphabetical)
+    await page.waitForFunction(() => /Camera offline/.test(document.getElementById('viewer-msg').textContent), null, { timeout: 20000 });
+    check((await page.textContent('#viewer-method')) === 'SNAPSHOT', 'offline camera shows its last picture, labelled offline');
+    await page.keyboard.press('Escape');
+
+    // Wrong token is refused everywhere.
+    const r = await new Promise(res => http.get('http://127.0.0.1:' + PORT + '/api/camera_proxy/camera.front_door?token=nope', x => { x.resume(); res(x.statusCode); }));
+    check(r === 401, 'pictures need the bridge token');
+
+    // H.265 camera: the bridge transcodes to H.264 for the TV.
+    const home2 = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-test-'));
+    fs.writeFileSync(path.join(home2, 'config.json'), JSON.stringify({ token, idleStopSeconds: 2 }));
+    bridge265 = startBridge(home2, PORT + 2, { FAKE_H265: '1' });
+    await sleep(1500);
+    const p2 = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+    p2.on('pageerror', e => errors.push(e.message));
+    const params2 = { setup: { backend: 'bridge', haUrl: 'http://127.0.0.1:' + (PORT + 2), haToken: token }, camera: 'camera.driveway' };
+    await p2.goto('file://' + path.join(ROOT, 'index.html') + '?params=' + encodeURIComponent(JSON.stringify(params2)));
+    await p2.waitForFunction(() => document.getElementById('viewer-method').textContent === 'MSE', null, { timeout: 20000 });
+    await sleep(1500);
+    const u0 = await p2.evaluate(() => document.querySelector('#viewer-stage video').currentTime);
+    await sleep(1500);
+    const u1 = await p2.evaluate(() => document.querySelector('#viewer-stage video').currentTime);
+    check(u1 > u0, 'H.265 camera plays after transcoding to H.264');
+
+    check(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join('; ') : ''));
+    console.log('\nAll bridge checks passed. Screenshots in ' + SHOTS);
+  } catch (e) {
+    console.error(e.message);
+    console.error('--- bridge log ---\n' + bridge.log.split('\n').slice(-25).join('\n'));
+    if (bridge265) console.error('--- H.265 bridge log ---\n' + bridge265.log.split('\n').slice(-15).join('\n'));
+    process.exitCode = 1;
+  } finally {
+    await browser.close();
+    bridge.kill();
+    if (bridge265) bridge265.kill();
+    lge.close();
+  }
+})();

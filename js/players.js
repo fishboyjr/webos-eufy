@@ -63,9 +63,10 @@
     });
   }
 
-  function go2rtcWsUrl(go2rtcUrl, src) {
+  function go2rtcWsUrl(go2rtcUrl, src, token) {
     return String(go2rtcUrl).replace(/\/+$/, '').replace(/^http/i, 'ws') +
-      '/api/ws?src=' + encodeURIComponent(src);
+      '/api/ws?src=' + encodeURIComponent(src) +
+      (token ? '&token=' + encodeURIComponent(token) : ''); // the eufy bridge needs its token
   }
 
   // ---------------------------------------------------------------- WebRTC
@@ -81,7 +82,7 @@
   WebRTCPlayer.prototype.start = function () {
     var self = this;
     var video = self.video = makeVideo(self.container);
-    var ws = self.ws = new WebSocket(go2rtcWsUrl(self.opts.go2rtcUrl, self.opts.src));
+    var ws = self.ws = new WebSocket(go2rtcWsUrl(self.opts.go2rtcUrl, self.opts.src, self.opts.go2rtcToken));
     var pc = self.pc = new RTCPeerConnection({ iceServers: self.opts.iceServers || [] });
     var stream = new MediaStream();
 
@@ -165,7 +166,7 @@
     var ready = new Promise(function (resolve, reject) {
       ms.addEventListener('sourceopen', function () {
         URL.revokeObjectURL(video.src);
-        var ws = self.ws = new WebSocket(go2rtcWsUrl(self.opts.go2rtcUrl, self.opts.src));
+        var ws = self.ws = new WebSocket(go2rtcWsUrl(self.opts.go2rtcUrl, self.opts.src, self.opts.go2rtcToken));
         ws.binaryType = 'arraybuffer';
         ws.onopen = function () {
           var codecs = MSE_CODECS.filter(function (c) {

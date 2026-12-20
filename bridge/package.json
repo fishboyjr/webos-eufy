@@ -1,0 +1,29 @@
+{
+  "name": "eufy-tv-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Runs on an always-on Mac: connects to eufy and serves cameras, events and live video to the Eufy Cam Viewer webOS app",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "eufy-tv-bridge": "bin/bridge.js"
+  },
+  "scripts": {
+    "start": "node bin/bridge.js",
+    "setup": "node bin/setup.js",
+    "fake": "node bin/bridge.js --fake",
+    "install-service": "node bin/service.js install",
+    "uninstall-service": "node bin/service.js uninstall",
+    "status": "node bin/service.js status",
+    "test": "node test/bridge-test.js"
+  },
+  "dependencies": {
+    "eufy-security-client": "4.1.0",
+    "ws": "^8.18.0"
+  },
+  "optionalDependencies": {
+    "ffmpeg-static": "^5.2.0"
+  }
+}
