@@ -58,7 +58,8 @@ function startBridge(home, port, env) {
     // Some TVs never answer a toast whose picture they dislike.
     if (ssap.dropIcons && /createToast/.test(m.uri) && m.payload && m.payload.iconData) { ssap.dropped = (ssap.dropped || 0) + 1; return; }
     ssap.requests.push(m);
-    const payload = /getForegroundAppInfo/.test(m.uri) ? { returnValue: true, appId: ssap.front } : { returnValue: true };
+    const payload = /getForegroundAppInfo/.test(m.uri) ? { returnValue: true, appId: ssap.front }
+      : /createAlert/.test(m.uri) ? { returnValue: true, alertId: 'alert-1' } : { returnValue: true };
     ws.send(JSON.stringify({ type: 'response', id: m.id, payload }));
   }));
 
@@ -200,6 +201,20 @@ function startBridge(home, port, env) {
     check(ssap.requests.filter(r => /createToast/.test(r.uri)).length === before && /Eufy app is in front/.test(bridge.log),
       'no TV notification while the Eufy app is on screen');
 
+
+    // Alerts close themselves after alertSeconds.
+    {
+      const { TvNotifier } = require('../lib/tv-notify');
+      const quiet = { info() {}, warn() {}, error() {} };
+      const src = { picture: () => null, on() {}, removeListener() {} };
+      const n = new TvNotifier({ tvUrl: 'ws://127.0.0.1:' + SSAP_PORT, notifyStyle: 'alert', alertSeconds: 1 }, src, quiet);
+      await n.notify({ serial: 'x', kind: 'ring', state: true }, { name: 'Front Door' }, 'camera.front_door', Date.now(), true);
+      const alertReq = ssap.requests.find(r => /createAlert/.test(r.uri));
+      check(alertReq && alertReq.payload.buttons[0].params.params.camera === 'camera.front_door', 'alert has a View button that opens the camera');
+      await n.pendingClose;
+      const closeReq = ssap.requests.find(r => /closeAlert/.test(r.uri));
+      check(closeReq && closeReq.payload.alertId === 'alert-1', 'alert is closed after alertSeconds');
+    }
 
     // H.265 camera: the bridge transcodes to H.264 for the TV.
     const home2 = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-test-'));

@@ -82,6 +82,10 @@ async function main() {
     }
     await n.notify({ serial: 'test', kind: 'ring', state: true, picture }, { name: 'Front Door (test)' }, 'camera.test', Date.now(), true);
     console.log('Sent. Did a notification appear on the TV?');
+    if (n.pendingClose) {
+      console.log('Leave the alert alone to see it close by itself (' + (cfg.alertSeconds === undefined ? 30 : cfg.alertSeconds) + ' s)...');
+      await n.pendingClose;
+    }
   } else {
     throw new Error('Unknown command ' + cmd + ' (pair, test, front)');
   }

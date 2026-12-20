@@ -171,7 +171,7 @@ class TvNotifier {
     }
     if (alert) {
       const params = { id: APP_ID, params: launch };
-      await this.request('ssap://system.notifications/createAlert', {
+      const res = await this.request('ssap://system.notifications/createAlert', {
         message,
         buttons: [
           { label: 'View', focus: true, onClick: 'luna://com.webos.applicationManager/launch', onclick: 'luna://com.webos.applicationManager/launch', params },
@@ -179,7 +179,18 @@ class TvNotifier {
         ]
       });
       this.sent.push({ style: 'alert', message, launch });
-      this.log.info('[tv] alert shown: ' + message);
+      const secs = this.cfg.alertSeconds === undefined ? 30 : Number(this.cfg.alertSeconds);
+      this.log.info('[tv] alert shown: ' + message + (secs > 0 ? ' (closes after ' + secs + ' s)' : ''));
+      // Alerts stay until answered: close it ourselves after alertSeconds.
+      // Already answered (View / Dismiss)? The TV just says it's gone.
+      const alertId = res && res.alertId;
+      if (secs > 0 && alertId) {
+        this.pendingClose = new Promise(resolve => setTimeout(resolve, secs * 1000))
+          .then(() => this.request('ssap://system.notifications/closeAlert', { alertId }))
+          .then(() => this.log.info('[tv] alert closed after ' + secs + ' s'), () => {});
+      } else if (secs > 0) {
+        this.log.warn('[tv] the TV gave no alert id, so the alert stays until answered');
+      }
       return;
     }
 

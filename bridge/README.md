@@ -94,6 +94,7 @@ change), the status page shows a box to type it in.
 | `devModeRenewHour` | `4` | Hour of the daily renewal |
 | `notifyOn` | `["ring"]` | Events that show a TV notification over any app (live TV, Netflix, …). Add `"person"`, `"motion"`, … or `[]` for none |
 | `notifyStyle` | `"toast"` | `"toast"`: small notification. `"alert"`: a box with **View** / **Dismiss** |
+| `alertSeconds` | `30` | Close an alert by itself after this long if nobody answers it (`0` = never) |
 | `notifyPicture` | `false` | Attach the camera picture to toasts (many recent TVs can't show it) |
 | `launchOn` | `[]` | Events that switch the TV to the Eufy app for a live pop-up (leaves what you were watching) |
 | `transcode` | `"auto"` | `"auto"` re-encodes video on the Mac when it has a hardware encoder (keeps the picture steady when a camera changes size mid-stream), `"always"`, or `"never"` |
@@ -113,6 +114,9 @@ Restart the service after editing: `node bin/service.js restart`.
   While the Eufy app is on screen it shows its own live pop-up instead.
   Pair the bridge with the TV once: `npm run bridge:pair-tv` at the repo root,
   then choose **Allow** on the TV. `npm run bridge:test-tv` sends a test.
+  Toasts go away after about 5 seconds (the TV decides); for a box that
+  stays until you choose View or Dismiss (closed after `alertSeconds`), run
+  `node bridge/bin/tv.js style alert` and restart the bridge.
   Notifications are text only by default: recent LG TVs never answer one
   with a picture and then stop showing notifications for a while. To try
   pictures on your TV: `node bridge/bin/tv.js test picture`, and if that
