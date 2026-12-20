@@ -159,6 +159,7 @@
     var video = self.video = makeVideo(self.container);
     var ms = new MediaSource();
     var queue = [];
+    var appended = false;
     var sb = null;
 
     video.src = URL.createObjectURL(ms);
@@ -193,7 +194,9 @@
           }
           if (!sb) return;
           queue.push(ev.data);
-          if (queue.length > 50) queue.splice(0, queue.length - 50);
+          // Bound the backlog, but never drop the init segment (the first
+          // one): without it nothing after can play.
+          if (queue.length > 50) queue.splice(appended ? 0 : 1, queue.length - 50);
           pump();
         };
         ws.onerror = function () { reject(new Error('Cannot reach go2rtc')); };
@@ -202,21 +205,27 @@
     });
 
     function pump() {
-      if (!sb || sb.updating || !queue.length) return;
-      try {
-        sb.appendBuffer(queue.shift());
-      } catch (e) {
-        return;
-      }
+      if (!sb || sb.updating) return;
       // Keep latency low and memory bounded: chase the live edge and trim.
+      // A stream joined late starts at its live time, not 0: jump there.
       var b = sb.buffered;
       if (b.length) {
         var end = b.end(b.length - 1);
         var start = b.start(0);
-        if (end - video.currentTime > 3) video.currentTime = end - 0.5;
-        if (!sb.updating && end - start > 30) {
-          try { sb.remove(start, end - 15); } catch (e) {}
+        if (video.currentTime < start || end - video.currentTime > 3) {
+          video.currentTime = Math.max(start, end - 0.5);
+          video.play().catch(function () {});
         }
+        if (end - start > 30) {
+          try { sb.remove(start, end - 15); return; } catch (e) {}
+        }
+      }
+      if (!queue.length) return;
+      try {
+        sb.appendBuffer(queue.shift());
+        appended = true;
+      } catch (e) {
+        return;
       }
     }
 
@@ -225,7 +234,8 @@
       if (video.paused && video.readyState >= 2) video.play().catch(function () {});
     }, 2000);
 
-    return Promise.race([ready, waitForVideo(video, FIRST_FRAME_TIMEOUT)]);
+    // A battery doorbell can take 20 s or more to send a decodable frame.
+    return Promise.race([ready, waitForVideo(video, self.opts.firstFrameTimeout || FIRST_FRAME_TIMEOUT)]);
   };
 
   MSEPlayer.prototype.stop = function () {

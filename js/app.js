@@ -376,6 +376,7 @@
       getState: function () { return app.states[cam.id]; },
       go2rtcUrl: bridge ? s.haUrl : s.go2rtcUrl,
       go2rtcToken: bridge ? s.haToken : '',
+      firstFrameTimeout: bridge ? 35000 : 0,
       src: camOpts(cam.id).go2rtc || objectId(cam.id),
       interval: 1,
       onStatus: function (status, method) {
@@ -461,7 +462,7 @@
       // MJPEG and then the event picture if the TV can't play it.
       player = new window.Players.LivePlayer(stage, Object.assign({}, opts, {
         order: ['mse', 'mjpeg', 'snapshot'], entityId: camId,
-        go2rtcUrl: s.haUrl, go2rtcToken: s.haToken, src: objectId(camId)
+        go2rtcUrl: s.haUrl, go2rtcToken: s.haToken, src: objectId(camId), firstFrameTimeout: 35000
       }));
     } else {
       var P = live ? window.Players.types.mjpeg : window.Players.SnapshotPlayer;

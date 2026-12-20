@@ -182,6 +182,15 @@ function startBridge(home, port, env) {
     stats = await getJson(PORT, '/fake/stats');
     check(stats.stops.indexOf('T8210P0000000001') !== -1 && stats.live.length === 0, 'eufy stream stops after the last viewer leaves');
 
+    // A wide camera whose stream eufy reports with the doorbell's tall size
+    // must still come out wide and full size.
+    await page.keyboard.press('2'); // Driveway
+    await page.waitForFunction(() => { const v = document.querySelector('#viewer-stage video'); return v && v.currentTime > 0.3 && v.videoWidth; }, null, { timeout: 20000 });
+    const dim = await page.evaluate(() => { const v = document.querySelector('#viewer-stage video'); return [v.videoWidth, v.videoHeight]; });
+    check(dim[0] === 1280 && dim[1] === 720, 'wide camera plays at its real size despite a wrong reported size (' + dim.join('x') + ')');
+    await page.keyboard.press('Escape');
+    await sleep(500);
+
     // Offline camera: clear message, no hang.
     await page.keyboard.press('1'); // Backyard (alphabetical)
     await page.waitForFunction(() => /Camera offline/.test(document.getElementById('viewer-msg').textContent), null, { timeout: 20000 });
