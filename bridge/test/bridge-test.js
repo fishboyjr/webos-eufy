@@ -54,7 +54,12 @@ function startBridge(home, port, env) {
       : '{"result":"success","errorCode":"200","errorMsg":"Success"}');
   }).listen(LGE_PORT);
 
-  const bridge = startBridge(home, PORT, { LGE_DEVMODE_BASE: 'http://127.0.0.1:' + LGE_PORT, DEVMODE_RENEW_DELAY: '1' });
+  // Stand-in for ares-launch: records how the bridge opens the app on the TV.
+  const aresDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-ares-'));
+  const launchLog = path.join(aresDir, 'launches.txt');
+  fs.writeFileSync(path.join(aresDir, 'ares-launch'),
+    "require('fs').appendFileSync(" + JSON.stringify(launchLog) + ", JSON.stringify(process.argv.slice(2)) + '\\n');\n");
+  const bridge = startBridge(home, PORT, { LGE_DEVMODE_BASE: 'http://127.0.0.1:' + LGE_PORT, DEVMODE_RENEW_DELAY: '1', ARES_BIN_DIR: aresDir });
   let bridge265 = null;
   const browser = await chromium.launch();
   const errors = [];
@@ -97,6 +102,18 @@ function startBridge(home, port, env) {
       return img && /camera_proxy_stream/.test(img.src) && img.naturalWidth > 0;
     }, null, { timeout: 15000 });
     check(true, 'doorbell pop-up plays live MJPEG');
+    await sleep(500);
+    const launches = fs.existsSync(launchLog) ? fs.readFileSync(launchLog, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [];
+    const ringLaunch = launches.find(a => a.indexOf('io.github.fishboyjr.eufyviewer') !== -1);
+    const lp = ringLaunch ? JSON.parse(ringLaunch[ringLaunch.indexOf('--params') + 1]) : {};
+    check(launches.length === 1 && lp.popup === true && lp.camera === 'camera.front_door' && lp.reason === 'Doorbell',
+      'doorbell ring opens the app on the TV (' + JSON.stringify(lp) + ')');
+    check(/\[event\] Front Door: ring/.test(bridge.log), 'bridge logs the ring');
+    // The relaunch delivers the same pop-up again: it must keep the one showing.
+    await page.evaluate(p => { window.PalmSystem = { launchParams: JSON.stringify(p) }; document.dispatchEvent(new CustomEvent('webOSRelaunch', { detail: {} })); }, lp);
+    await sleep(300);
+    check(await page.evaluate(() => !!document.querySelector('#popup-stage img') && !document.getElementById('popup').classList.contains('hidden')),
+      'relaunch for the same ring keeps the pop-up playing');
     await page.screenshot({ path: path.join(SHOTS, 'bridge-2-ring.png') });
 
     // OK -> full screen via MSE (the doorbell stream is shared, already running).

@@ -439,9 +439,16 @@
   function showPopup(camId, reason, seconds) {
     // Already watching that camera full screen? Nothing to do.
     if (app.screen === 'viewer' && app.cameras[app.viewerIndex] && app.cameras[app.viewerIndex].id === camId) return;
-    hidePopup();
     var s = app.settings;
     var secs = parseInt(seconds || s.popupSeconds, 10) || 30;
+    // Same camera already popped up (the bridge both sends the event and
+    // relaunches the app on a ring): keep it and restart the countdown.
+    if (app.popup && app.popup.camId === camId) {
+      app.popup.ends = Date.now() + secs * 1000;
+      $('popup-reason').textContent = reason;
+      return;
+    }
+    hidePopup();
     var stage = $('popup-stage');
     stage.innerHTML = '';
     var live = s.popupLive === 'auto' || s.popupLive === undefined

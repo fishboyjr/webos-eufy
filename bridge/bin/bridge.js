@@ -10,6 +10,7 @@ const config = require('../lib/config');
 const ffmpeg = require('../lib/ffmpeg');
 const { BridgeServer } = require('../lib/server');
 const { DevMode } = require('../lib/devmode');
+const { TvLauncher } = require('../lib/tv-launcher');
 
 function arg(name) {
   const i = process.argv.indexOf('--' + name);
@@ -37,7 +38,8 @@ async function main() {
   const Source = fake ? require('../lib/fake-source') : require('../lib/eufy-source');
   const source = new Source(cfg, log);
   const devmode = new DevMode(cfg, log);
-  const server = new BridgeServer({ config: cfg, source, devmode, log, fake });
+  const launcher = new TvLauncher(cfg, log);
+  const server = new BridgeServer({ config: cfg, source, devmode, launcher, log, fake });
 
   const port = await server.listen();
   log.info('eufy TV bridge ' + (fake ? '(FAKE cameras) ' : '') + 'listening on port ' + port);

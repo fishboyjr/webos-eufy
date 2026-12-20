@@ -92,6 +92,8 @@ change), the status page shows a box to type it in.
 | `ffmpegPath` | auto | Use a specific ffmpeg |
 | `devModeToken` | | LG Developer Mode session token; renewal is off when empty |
 | `devModeRenewHour` | `4` | Hour of the daily renewal |
+| `launchOn` | `["ring"]` | Events that open the app on the TV, so the pop-up shows over whatever you're watching. Add `"person"`, `"motion"`, … or set `[]` to turn it off |
+| `tvDevice` | default device | ares-cli name of the TV to open the app on |
 
 Restart the service after editing: `node bin/service.js restart`.
 
@@ -100,6 +102,11 @@ Restart the service after editing: `node bin/service.js restart`.
 * **Battery cameras stay asleep** until you open them. The grid shows each
   camera's latest event picture. A motion pop-up shows the event picture;
   a **doorbell ring** pop-up goes live. Press OK for full-screen live video.
+* **Pop-ups need the app running.** When the doorbell rings, the bridge opens
+  the app on the TV through the Developer Mode connection (`ares-launch`), so
+  the pop-up appears over live TV or another app. Other events pop up only
+  while the app is open, unless you add them to `launchOn`. Every event is
+  written to the log as `[event] <camera>: <kind>`.
 * **One eufy stream per camera**, shared by the pop-up, full screen and any
   other TV. It stops 10 seconds after the last viewer leaves.
 * Live video reaches the TV as fragmented MP4 (MSE), or MJPEG as a fallback.

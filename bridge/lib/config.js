@@ -26,7 +26,7 @@ const DEFAULTS = {
     country: 'US',
     trustedDeviceName: 'eufy TV bridge'
   },
-  // Seconds a live stream may run before eufy-security-client stops it.
+  // Seconds a live stream may run before the bridge stops it.
   // The bridge restarts it while someone is still watching.
   maxLivestreamSeconds: 600,
   // Keep a stream open this long after the last viewer leaves, so flicking
@@ -38,6 +38,11 @@ const DEFAULTS = {
   // LG Developer Mode session token (npm run devmode at the repo root, or
   // `npm run setup` here). When set, the bridge renews the session daily.
   devModeToken: '',
+  // Open the app on the TV (via ares-launch) for these events, so a pop-up
+  // appears even when you are watching something else. [] turns it off.
+  launchOn: ['ring'],
+  // ares-cli device name of the TV ('' = the default device).
+  tvDevice: '',
   devModeRenewHour: 4
 };
 
