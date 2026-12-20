@@ -122,6 +122,10 @@ Restart the service after editing: `node bin/service.js restart`.
   pictures on your TV: `node bridge/bin/tv.js test picture`, and if that
   shows, set `notifyPicture: true` (`notifyPictureWidth`, default 160).
   Every event is written to the log as `[event] <camera>: <kind>`.
+  Why not live video over other apps? webOS gives a launched app the whole
+  screen. `npm run overlay-test` (repo root) tries a transparent window and
+  the overlay, floating and popup window types: on a 2025 webOS TV in
+  Developer Mode all four showed on a plain screen, with the show gone.
 * **One eufy stream per camera**, shared by the pop-up, full screen and any
   other TV. It stops 10 seconds after the last viewer leaves.
 * Live video reaches the TV as fragmented MP4 (MSE), or MJPEG as a fallback.
