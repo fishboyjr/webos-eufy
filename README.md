@@ -1,7 +1,8 @@
 # Eufy Cam Viewer for LG webOS
 
 A webOS TV app for your eufy cameras: a camera grid, full-screen live video,
-and motion/doorbell **pop-ups** over whatever you're watching in the app.
+motion/doorbell **pop-ups** with live video while the app is open, and a TV
+notification with the doorbell's picture over whatever else you're watching.
 
 It connects to one of two servers on your network:
 
@@ -25,6 +26,7 @@ npm install && npm run bridge:install
 npx ares-setup-device                  # add the TV (IP from the Developer Mode app)
 npx ares-novacom --device tv --getkey  # passphrase from the Developer Mode app
 npm run bridge:setup                   # eufy login, Developer Mode renewal, service, TV
+npm run bridge:pair-tv                 # once: choose Allow on the TV (notifications)
 ```
 
 `bridge:setup` installs the TV app if it's missing and sends it the bridge's

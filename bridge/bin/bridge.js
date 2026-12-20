@@ -11,6 +11,7 @@ const ffmpeg = require('../lib/ffmpeg');
 const { BridgeServer } = require('../lib/server');
 const { DevMode } = require('../lib/devmode');
 const { TvLauncher } = require('../lib/tv-launcher');
+const { TvNotifier } = require('../lib/tv-notify');
 
 function arg(name) {
   const i = process.argv.indexOf('--' + name);
@@ -39,13 +40,18 @@ async function main() {
   const source = new Source(cfg, log);
   const devmode = new DevMode(cfg, log);
   const launcher = new TvLauncher(cfg, log);
-  const server = new BridgeServer({ config: cfg, source, devmode, launcher, log, fake });
+  const notifier = new TvNotifier(cfg, source, log);
+  const server = new BridgeServer({ config: cfg, source, devmode, launcher, notifier, log, fake });
 
   const port = await server.listen();
   log.info('eufy TV bridge ' + (fake ? '(FAKE cameras) ' : '') + 'listening on port ' + port);
   log.info('Status page: http://localhost:' + port + '/');
 
   devmode.start();
+  // Connect to the TV now, so the first ring isn't slowed by it.
+  if (notifier.kinds.length && (!fake || cfg.tvUrl) && notifier.url()) {
+    notifier.connect(15000).catch(err => log.warn('[tv] ' + err.message));
+  }
   source.start().catch(err => {
     log.error('eufy: ' + err.message);
     source.statusInfo = { state: 'error', message: err.message };
@@ -55,6 +61,7 @@ async function main() {
     log.info('Shutting down');
     server.close();
     devmode.stop();
+    notifier.close();
     try { source.close(); } catch (e) { /* ignore */ }
     setTimeout(() => process.exit(0), 300);
   };

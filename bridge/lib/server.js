@@ -57,6 +57,7 @@ class BridgeServer {
     this.source = opts.source;
     this.devmode = opts.devmode;
     this.launcher = opts.launcher || null;
+    this.notifier = opts.notifier || null;
     this.log = opts.log || console;
     this.fake = !!opts.fake;
     this.live = new LiveManager(this.source, this.cfg, this.log);
@@ -136,6 +137,7 @@ class BridgeServer {
     const cam = this.cams.get(slug);
     this.log.info('[event] ' + cam.name + ': ' + e.kind + (e.state ? '' : ' ended'));
     if (this.launcher) this.launcher.onEvent(e, 'camera.' + slug);
+    if (this.notifier) this.notifier.onEvent(e, cam, 'camera.' + slug);
     if (!this.states[id]) this.setState(id, 'off', { friendly_name: cam.name + ' ' + k.label, device_class: k.device_class });
     this.setState(id, e.state ? 'on' : 'off');
   }

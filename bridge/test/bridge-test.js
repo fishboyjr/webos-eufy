@@ -43,8 +43,22 @@ function startBridge(home, port, env) {
   fs.mkdirSync(SHOTS, { recursive: true });
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-test-'));
   const token = 'test-token-123';
+  // Stand-in for the TV's network control interface (SSAP), for notifications.
+  const WebSocket = require('ws');
+  const SSAP_PORT = 28390;
+  const ssap = { requests: [], front: 'com.webos.app.livetv' };
+  const ssapServer = new WebSocket.Server({ port: SSAP_PORT });
+  ssapServer.on('connection', ws => ws.on('message', raw => {
+    const m = JSON.parse(raw);
+    if (m.type === 'register') return ws.send(JSON.stringify({ type: 'registered', id: m.id, payload: { 'client-key': 'k-test' } }));
+    ssap.requests.push(m);
+    const payload = /getForegroundAppInfo/.test(m.uri) ? { returnValue: true, appId: ssap.front } : { returnValue: true };
+    ws.send(JSON.stringify({ type: 'response', id: m.id, payload }));
+  }));
+
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
-    token, idleStopSeconds: 2, devModeToken: 'abc123devmode'
+    token, idleStopSeconds: 2, devModeToken: 'abc123devmode',
+    launchOn: ['ring'], tvUrl: 'ws://127.0.0.1:' + SSAP_PORT
   }));
 
   // Stand-in for LG's Developer Mode endpoints: 40 hours left.
@@ -123,6 +137,12 @@ function startBridge(home, port, env) {
     check(launches.length === 1 && lp.popup === true && lp.camera === 'camera.front_door' && lp.reason === 'Doorbell',
       'doorbell ring opens the app on the TV (' + JSON.stringify(lp) + ')');
     check(/\[event\] Front Door: ring/.test(bridge.log), 'bridge logs the ring');
+    for (let i = 0; i < 40 && !ssap.requests.some(r => /createToast/.test(r.uri)); i++) await sleep(250);
+    const toastReq = ssap.requests.find(r => /createToast/.test(r.uri));
+    check(toastReq && /Someone is at the Front Door/.test(toastReq.payload.message) && toastReq.payload.iconData &&
+      toastReq.payload.iconExtension === 'jpg' && toastReq.payload.onClick.params.camera === 'camera.front_door',
+      'ring sends a TV notification with the picture over another app (' + (toastReq ? toastReq.payload.message : 'none') + ')');
+
     // The relaunch delivers the same pop-up again: it must keep the one showing.
     await page.evaluate(p => { window.PalmSystem = { launchParams: JSON.stringify(p) }; document.dispatchEvent(new CustomEvent('webOSRelaunch', { detail: {} })); }, lp);
     await sleep(300);
@@ -156,6 +176,15 @@ function startBridge(home, port, env) {
     const r = await new Promise(res => http.get('http://127.0.0.1:' + PORT + '/api/camera_proxy/camera.front_door?token=nope', x => { x.resume(); res(x.statusCode); }));
     check(r === 401, 'pictures need the bridge token');
 
+    // With the Eufy app in front, the app's own pop-up is enough.
+    ssap.front = 'io.github.fishboyjr.eufyviewer';
+    const before = ssap.requests.filter(r => /createToast/.test(r.uri)).length;
+    await getJson(PORT, '/fake/event?camera=driveway&kind=ring');
+    await sleep(1500);
+    check(ssap.requests.filter(r => /createToast/.test(r.uri)).length === before && /Eufy app is in front/.test(bridge.log),
+      'no TV notification while the Eufy app is on screen');
+
+
     // H.265 camera: the bridge transcodes to H.264 for the TV.
     const home2 = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-test-'));
     fs.writeFileSync(path.join(home2, 'config.json'), JSON.stringify({ token, idleStopSeconds: 2 }));
@@ -181,6 +210,7 @@ function startBridge(home, port, env) {
     process.exitCode = 1;
   } finally {
     await browser.close();
+    ssapServer.close();
     bridge.kill();
     if (bridge265) bridge265.kill();
     lge.close();

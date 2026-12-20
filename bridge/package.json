@@ -17,10 +17,13 @@
     "install-service": "node bin/service.js install",
     "uninstall-service": "node bin/service.js uninstall",
     "status": "node bin/service.js status",
-    "test": "node test/bridge-test.js"
+    "test": "node test/bridge-test.js",
+    "pair-tv": "node bin/tv.js pair",
+    "test-tv": "node bin/tv.js test"
   },
   "dependencies": {
     "eufy-security-client": "4.1.0",
+    "lgtv2": "^2.1.1",
     "ws": "^8.18.0"
   },
   "optionalDependencies": {

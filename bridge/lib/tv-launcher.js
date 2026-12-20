@@ -8,7 +8,7 @@
  * shows the pop-up; if it is already in front it just shows the pop-up.
  *
  * Config:
- *   launchOn:  event kinds that open the app (default ['ring']; [] turns it off)
+ *   launchOn:  event kinds that open the app (default []: off; see tv-notify.js)
  *   tvDevice:  ares device name ('' = the default device)
  */
 const path = require('path');
@@ -39,7 +39,7 @@ class TvLauncher {
 
   get kinds() {
     const k = this.cfg.launchOn;
-    return Array.isArray(k) ? k : ['ring'];
+    return Array.isArray(k) ? k : [];
   }
 
   /** Called for every eufy event; opens the app for the configured kinds. */

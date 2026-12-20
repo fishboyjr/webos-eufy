@@ -15,7 +15,9 @@
     "inspect": "ares-inspect --app io.github.fishboyjr.eufyviewer --open",
     "bridge:install": "npm --prefix bridge install",
     "bridge:setup": "npm --prefix bridge run setup",
-    "test:bridge": "node bridge/test/bridge-test.js"
+    "test:bridge": "node bridge/test/bridge-test.js",
+    "bridge:pair-tv": "npm --prefix bridge run pair-tv",
+    "bridge:test-tv": "npm --prefix bridge run test-tv"
   },
   "devDependencies": {
     "@webos-tools/cli": "^3.1.0",

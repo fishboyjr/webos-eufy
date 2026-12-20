@@ -92,8 +92,11 @@ change), the status page shows a box to type it in.
 | `ffmpegPath` | auto | Use a specific ffmpeg |
 | `devModeToken` | | LG Developer Mode session token; renewal is off when empty |
 | `devModeRenewHour` | `4` | Hour of the daily renewal |
-| `launchOn` | `["ring"]` | Events that open the app on the TV, so the pop-up shows over whatever you're watching. Add `"person"`, `"motion"`, … or set `[]` to turn it off |
-| `tvDevice` | default device | ares-cli name of the TV to open the app on |
+| `notifyOn` | `["ring"]` | Events that show a TV notification over any app (live TV, Netflix, …). Add `"person"`, `"motion"`, … or `[]` for none |
+| `notifyStyle` | `"toast"` | `"toast"`: small notification with the camera picture. `"alert"`: a box with **View** / **Dismiss** (no picture) |
+| `launchOn` | `[]` | Events that switch the TV to the Eufy app for a live pop-up (leaves what you were watching) |
+| `transcode` | `"auto"` | `"auto"` re-encodes video on the Mac when it has a hardware encoder (keeps the picture steady when a camera changes size mid-stream), `"always"`, or `"never"` |
+| `tvHost`, `tvDevice` | from ares-setup-device | The TV's address / ares-cli name |
 
 Restart the service after editing: `node bin/service.js restart`.
 
@@ -102,11 +105,14 @@ Restart the service after editing: `node bin/service.js restart`.
 * **Battery cameras stay asleep** until you open them. The grid shows each
   camera's latest event picture. A motion pop-up shows the event picture;
   a **doorbell ring** pop-up goes live. Press OK for full-screen live video.
-* **Pop-ups need the app running.** When the doorbell rings, the bridge opens
-  the app on the TV through the Developer Mode connection (`ares-launch`), so
-  the pop-up appears over live TV or another app. Other events pop up only
-  while the app is open, unless you add them to `launchOn`. Every event is
-  written to the log as `[event] <camera>: <kind>`.
+* **Over other apps you get a TV notification.** webOS doesn't let an app
+  draw over another one, so when the doorbell rings while you're watching
+  something else, the bridge asks the TV to show a notification with the
+  doorbell's picture. Select it (or open Eufy Cam Viewer) to watch live.
+  While the Eufy app is on screen it shows its own live pop-up instead.
+  Pair the bridge with the TV once: `npm run bridge:pair-tv` at the repo root,
+  then choose **Allow** on the TV. `npm run bridge:test-tv` sends a test.
+  Every event is written to the log as `[event] <camera>: <kind>`.
 * **One eufy stream per camera**, shared by the pop-up, full screen and any
   other TV. It stops 10 seconds after the last viewer leaves.
 * Live video reaches the TV as fragmented MP4 (MSE), or MJPEG as a fallback.

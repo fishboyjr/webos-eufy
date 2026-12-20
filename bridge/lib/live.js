@@ -30,6 +30,33 @@ function isParamSet(t, codec) {
   return codec === 'h265' ? (t === 32 || t === 33) : t === 7;
 }
 
+/** The parameter-set bytes (SPS/VPS) of a buffer, to notice when a camera changes them. */
+function paramSetBytes(buf, codec) {
+  const nals = nalTypes(buf, codec);
+  const parts = [];
+  nals.forEach((n, i) => {
+    if (n.type === (codec === 'h265' ? 33 : 7)) parts.push(buf.slice(n.at, i + 1 < nals.length ? nals[i + 1].at - 3 : buf.length));
+  });
+  return parts.length ? Buffer.concat(parts) : null;
+}
+
+/**
+ * Fixed output size for transcoding. Cameras (the Video Doorbell Dual among
+ * them) change their picture size mid-stream; a TV decoder fed a copy of that
+ * shows a frozen or broken picture, so the bridge re-encodes to one size.
+ */
+function outputSize(info) {
+  let w = info.width || 1920, h = info.height || 1080;
+  if (h > 1080) { w = w * 1080 / h; h = 1080; }
+  const even = n => Math.max(2, Math.round(n / 2) * 2);
+  return { w: even(w), h: even(h) };
+}
+
+function fixedSizeFilter(size) {
+  return 'scale=' + size.w + ':' + size.h + ':force_original_aspect_ratio=decrease,' +
+    'pad=' + size.w + ':' + size.h + ':(ow-iw)/2:(oh-ih)/2,setsar=1';
+}
+
 /** 'avc1.PPCCLL' from an H.264 SPS. */
 function avcCodecString(buf) {
   const sps = nalTypes(buf, 'h264').find(n => n.type === 7);
@@ -77,6 +104,12 @@ class LiveManager {
   onData(s, chunk) {
     const codec = s.info.codec;
     if (nalTypes(chunk, codec).some(n => isParamSet(n.type, codec))) {
+      const ps = paramSetBytes(chunk, codec);
+      if (ps && s.paramSet && !ps.equals(s.paramSet)) {
+        s.paramChanges = (s.paramChanges || 0) + 1;
+        if (s.paramChanges <= 5) this.log.info('[live] ' + s.serial + ' changed its video settings mid-stream (' + s.paramChanges + ')');
+      }
+      if (ps) s.paramSet = ps;
       s.gop = [chunk];
       s.gopBytes = chunk.length;
       if (codec === 'h264' && !s.codecString) s.codecString = avcCodecString(chunk);
@@ -152,7 +185,14 @@ class LiveManager {
     return this.session(serial).then(s => { sess = s; return this.waitForKeyframe(s, 8000); }).then(() => {
       const s = sess;
       const codec = s.info.codec;
-      const transcode = codec === 'h265' && (format === 'mjpeg' || this.cfg.transcodeH265 !== false);
+      // transcode: 'auto' (default) re-encodes when the Mac has a hardware
+      // encoder, for H.265, or once a camera has changed its settings
+      // mid-stream; 'always'; 'never' (copy; H.265 still per transcodeH265).
+      const mode = this.cfg.transcode || 'auto';
+      const transcode = mode === 'always' ||
+        (codec === 'h265' && this.cfg.transcodeH265 !== false) ||
+        (mode === 'auto' && (ff.encoders.videotoolbox || s.paramChanges > 0));
+      const size = outputSize(s.info);
       const args = ['-hide_banner', '-loglevel', 'error',
         '-fflags', '+genpts+nobuffer', '-flags', 'low_delay',
         '-probesize', '256k', '-analyzeduration', '500000',
@@ -160,10 +200,12 @@ class LiveManager {
         '-f', codec === 'h265' ? 'hevc' : 'h264', '-i', 'pipe:0', '-an'];
       let mime = null;
       if (format === 'mjpeg') {
-        args.push('-vf', 'scale=-2:min(720\\,ih)', '-r', '8', '-c:v', 'mjpeg', '-q:v', '6',
+        const small = size.h > 720 ? { w: Math.round(size.w * 720 / size.h / 2) * 2, h: 720 } : size;
+        args.push('-vf', fixedSizeFilter(small), '-r', '8', '-c:v', 'mjpeg', '-q:v', '6',
           '-f', 'mpjpeg', '-boundary_tag', 'frame', 'pipe:1');
       } else {
         if (transcode) {
+          args.push('-vf', fixedSizeFilter(size), '-pix_fmt', 'yuv420p');
           args.push.apply(args, ffmpeg.h264Encoder(ff));
           mime = 'video/mp4; codecs="avc1.640029"';
         } else if (codec === 'h265') {
@@ -176,6 +218,7 @@ class LiveManager {
         args.push('-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-frag_duration', '250000',
           '-f', 'mp4', 'pipe:1');
       }
+      if (format !== 'mjpeg') this.log.info('[live] ' + serial + ' viewer: ' + (transcode ? 're-encoding to H.264 ' + size.w + 'x' + size.h : 'copying ' + codec));
       const p = spawn(ff.path, args, { stdio: ['pipe', 'pipe', 'pipe'] });
       let closed = false;
       const viewer = {

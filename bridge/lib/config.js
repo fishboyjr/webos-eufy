@@ -38,11 +38,19 @@ const DEFAULTS = {
   // LG Developer Mode session token (npm run devmode at the repo root, or
   // `npm run setup` here). When set, the bridge renews the session daily.
   devModeToken: '',
-  // Open the app on the TV (via ares-launch) for these events, so a pop-up
-  // appears even when you are watching something else. [] turns it off.
-  launchOn: ['ring'],
-  // ares-cli device name of the TV ('' = the default device).
+  // TV notification (over any app) for these events; [] turns it off.
+  // Pair once with `npm run bridge:pair-tv`.
+  notifyOn: ['ring'],
+  // 'toast': small notification with the camera picture.
+  // 'alert': box with View / Dismiss buttons (no picture).
+  notifyStyle: 'toast',
+  // Switch the TV to the Eufy app (via ares-launch) for these events, for a
+  // live pop-up. This leaves whatever you were watching. Off by default.
+  launchOn: [],
+  // The TV: ares-cli device name ('' = the default device) and address
+  // ('' = the address ares-setup-device knows).
   tvDevice: '',
+  tvHost: '',
   devModeRenewHour: 4
 };
 
