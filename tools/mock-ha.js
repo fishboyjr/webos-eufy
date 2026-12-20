@@ -10,6 +10,7 @@
  *   curl localhost:8123/mock/motion?camera=front_door   # fire a motion sensor
  *   curl localhost:8123/mock/ring                        # doorbell
  *   curl localhost:8123/mock/show?camera=backyard        # eufy_viewer_show event
+ *   curl 'localhost:8123/mock/devmode?hours=20'          # Developer Mode running out
  *
  * Images are generated SVGs, so this has no dependencies beyond `ws`.
  */
@@ -50,6 +51,8 @@ CAMS.forEach(([oid, name], i) => {
 setState('binary_sensor.doorbell_ringing', 'off', { friendly_name: 'Doorbell Ringing' });
 registry.push({ entity_id: 'binary_sensor.doorbell_ringing', platform: 'eufy_security', device_id: 'dev_front_door' });
 setState('light.kitchen', 'on', { friendly_name: 'Kitchen' });
+// From homeassistant/packages/webos_devmode.yaml; DEVMODE_HOURS=30 shows the TV banner.
+setState('sensor.lg_webos_dev_mode_remaining', process.env.DEVMODE_HOURS || '999.5', { friendly_name: 'LG webOS dev mode remaining', unit_of_measurement: 'h' });
 
 const clients = new Set();
 function broadcast(eventType, data) {
@@ -120,6 +123,10 @@ const server = http.createServer((req, res) => {
     const oid = url.searchParams.get('camera') || 'front_door';
     pulse('binary_sensor.' + oid + '_motion_detected');
     return res.end('motion ' + oid + '\n');
+  }
+  if (p === '/mock/devmode') {
+    change('sensor.lg_webos_dev_mode_remaining', url.searchParams.get('hours') || '10');
+    return res.end('devmode\n');
   }
   if (p === '/mock/ring') { pulse('binary_sensor.doorbell_ringing'); return res.end('ring\n'); }
   if (p === '/mock/show') {

@@ -1,0 +1,100 @@
+# Keeps an LG TV's Developer Mode session alive, so sideloaded apps such as
+# Eufy Cam Viewer are not removed when the session runs out.
+#
+# 1. Get the TV's session token:   npm run devmode
+#    It prints the two secrets.yaml lines below with your token filled in.
+# 2. Add them to /config/secrets.yaml:
+#      webos_devmode_renew_url: https://developer.lge.com/secure/ResetDevModeSession.dev?sessionToken=YOUR_TOKEN
+#      webos_devmode_check_url: https://developer.lge.com/secure/CheckDevModeSession.dev?sessionToken=YOUR_TOKEN
+# 3. Copy this file to /config/packages/ and enable packages in configuration.yaml:
+#      homeassistant:
+#        packages: !include_dir_named packages
+# 4. Restart Home Assistant.
+#
+# Result: renews once a day and at start-up, a "LG webOS dev mode remaining"
+# sensor (hours), a notification if renewal fails or time runs low, and a
+# banner in Eufy Cam Viewer when fewer than 72 hours remain.
+#
+# The session token changes if you sign in to the Developer Mode app again:
+# rerun `npm run devmode` and update secrets.yaml if renewals start failing.
+
+rest_command:
+  webos_devmode_renew:
+    url: !secret webos_devmode_renew_url
+    method: get
+    timeout: 30
+
+rest:
+  - resource: !secret webos_devmode_check_url
+    scan_interval: 21600   # every 6 hours
+    timeout: 30
+    sensor:
+      - name: LG webOS dev mode remaining
+        unique_id: lg_webos_dev_mode_remaining
+        unit_of_measurement: h
+        device_class: duration
+        state_class: measurement
+        icon: mdi:television-classic
+        # Response: {"result":"success","errorCode":"200","errorMsg":"999:58:40"}
+        # (hours:minutes:seconds left). Anything else makes the sensor unavailable.
+        availability: >
+          {{ value_json is defined and value_json.result == 'success'
+             and value_json.errorMsg is string and ':' in value_json.errorMsg }}
+        value_template: >
+          {% set p = (value_json.errorMsg | default('0:0')).split(':') %}
+          {{ ((p[0] | int(0)) + (p[1] | int(0)) / 60) | round(1) }}
+
+automation:
+  - id: lg_webos_devmode_renew
+    alias: "LG TV: renew Developer Mode"
+    description: Resets the webOS Developer Mode session timer.
+    mode: single
+    triggers:
+      - trigger: time
+        at: "04:17:00"
+      - trigger: homeassistant
+        event: start
+    actions:
+      - delay: "00:01:00"   # let the network come up after a restart
+      - action: rest_command.webos_devmode_renew
+        response_variable: renew
+        continue_on_error: true
+      - if:
+          - condition: template
+            value_template: >
+              {{ renew is not defined or renew.status != 200
+                 or 'success' not in (renew.content | string) }}
+        then:
+          - action: persistent_notification.create
+            data:
+              notification_id: lg_webos_devmode
+              title: LG TV Developer Mode
+              message: >
+                Renewing Developer Mode failed
+                ({{ renew.content if renew is defined else 'no response' }}).
+                Open the Developer Mode app on the TV, sign in, then rerun
+                `npm run devmode` and update secrets.yaml.
+        else:
+          - action: persistent_notification.dismiss
+            data:
+              notification_id: lg_webos_devmode
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.lg_webos_dev_mode_remaining
+
+  - id: lg_webos_devmode_low
+    alias: "LG TV: Developer Mode running out"
+    mode: single
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.lg_webos_dev_mode_remaining
+        below: 48
+    actions:
+      - action: persistent_notification.create
+        data:
+          notification_id: lg_webos_devmode
+          title: LG TV Developer Mode
+          message: >
+            Only {{ states('sensor.lg_webos_dev_mode_remaining') }} hours of
+            Developer Mode left, and automatic renewal is not keeping up.
+            Press Extend in the TV's Developer Mode app.

@@ -1,0 +1,74 @@
+blueprint:
+  name: Set up Eufy Cam Viewer on an LG TV
+  description: >
+    Sends your Home Assistant address and a long-lived access token to the
+    Eufy Cam Viewer app on an LG webOS TV, so nothing has to be typed with
+    the remote. The TV must be on and set up in the LG webOS TV integration.
+
+
+    Create the script from this blueprint, then press Run and fill in the
+    fields. The token is only used for that run: it is not saved in the
+    script.
+  domain: script
+  source_url: https://github.com/fishboyjr/webos-eufy/blob/HEAD/homeassistant/blueprints/script/eufy_viewer_setup.yaml
+  input:
+    tv:
+      name: TV
+      description: The LG TV that has Eufy Cam Viewer installed.
+      selector:
+        entity:
+          filter:
+            - integration: webostv
+              domain: media_player
+    app_id:
+      name: App id
+      description: Only change this if you packaged the app under another id.
+      default: io.github.fishboyjr.eufyviewer
+      selector:
+        text:
+
+fields:
+  ha_url:
+    name: Home Assistant URL
+    description: >
+      The address the TV uses to reach Home Assistant on your network,
+      e.g. http://192.168.1.10:8123 (not your Nabu Casa / external URL).
+    required: true
+    example: http://192.168.1.10:8123
+    selector:
+      text:
+        type: url
+  token:
+    name: Long-lived access token
+    description: >
+      Create one under your profile > Security > Long-lived access tokens.
+      An admin user's token works best.
+    required: true
+    selector:
+      text:
+        type: password
+  go2rtc_url:
+    name: go2rtc URL (optional)
+    description: For WebRTC / MSE live view, e.g. http://192.168.1.10:1984
+    required: false
+    example: http://192.168.1.10:1984
+    selector:
+      text:
+        type: url
+
+mode: single
+
+sequence:
+  - variables:
+      app_id: !input app_id
+  - action: webostv.command
+    data:
+      entity_id: !input tv
+      command: system.launcher/launch
+      payload:
+        id: "{{ app_id }}"
+        params:
+          setup:
+            haUrl: "{{ ha_url | trim }}"
+            haToken: "{{ token | trim }}"
+            go2rtcUrl: "{{ (go2rtc_url | default('', true)) | trim }}"

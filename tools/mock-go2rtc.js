@@ -13,8 +13,23 @@ const { spawn } = require('child_process');
 const { WebSocketServer } = require('ws');
 
 const PORT = parseInt(process.env.PORT || '1984', 10);
-const server = http.createServer((req, res) => { res.writeHead(404); res.end(); });
-const wss = new WebSocketServer({ server, path: '/api/ws' });
+// REQUIRE_ORIGIN=1 mimics go2rtc without `api: origin: "*"` (rejects file:// apps).
+const STRICT = process.env.REQUIRE_ORIGIN === '1';
+const STREAMS = (process.env.STREAMS || 'front_door,driveway').split(',');
+
+const server = http.createServer((req, res) => {
+  if (req.url === '/api/streams') {
+    const out = {};
+    STREAMS.forEach(n => { out[n] = { producers: [], consumers: [] }; });
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify(out));
+  }
+  res.writeHead(404); res.end();
+});
+const wss = new WebSocketServer({
+  server, path: '/api/ws',
+  verifyClient: info => !(STRICT && info.origin === 'null')
+});
 
 wss.on('connection', (ws, req) => {
   const src = new URL(req.url, 'http://x').searchParams.get('src');

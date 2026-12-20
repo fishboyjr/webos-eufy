@@ -112,13 +112,105 @@ npm run install-tv
 npm run launch
 ```
 
-Developer Mode sessions expire unless you press *Extend* in the Developer Mode
-app (or use a tool that renews it). Homebrew Channel installs don't expire.
+## Connect the app to Home Assistant
 
-### Pre-filling settings
+Three ways, easiest first. None needs typing with the TV remote.
 
-Typing a token on a TV keyboard is slow. Create `js/config.local.js` (git
-ignored) before `npm run package`:
+### From your phone (QR code)
+
+Open **Settings** on the TV (red button). Scan the QR code on the right:
+
+1. It opens your Home Assistant and imports the
+   [**Set up Eufy Cam Viewer** script blueprint](homeassistant/blueprints/script/eufy_viewer_setup.yaml).
+   Create a script from it and pick your TV.
+2. Create a long-lived token: your profile → *Security* → *Long-lived access
+   tokens*.
+3. Run the script and fill in the Home Assistant URL (the LAN address the TV
+   uses, e.g. `http://192.168.1.10:8123`), the token and optionally go2rtc.
+
+The script uses the LG webOS TV integration's `webostv.command` to launch the
+app with the settings, and the cameras appear on the TV. The token is only
+passed for that run: it isn't stored in the script.
+
+The QR link uses My Home Assistant. If you haven't used My Home Assistant on
+that phone before, it asks for your Home Assistant URL once.
+
+### From your computer: `npm run setup`
+
+Use the same computer you install the app from:
+
+```sh
+npm run setup
+```
+
+It asks for the URL and token (the token is hidden as you type), then checks
+everything before sending:
+
+* Home Assistant: the token works, which cameras exist, and whether it's an
+  admin token (for pairing sensors to cameras).
+* go2rtc: whether it's found on the Home Assistant host, its stream names
+  against your cameras, and whether it allows the app's connection (the
+  `api: origin: "*"` setting).
+
+Then it sends the settings to the TV with `ares-launch` (packaging and
+installing the app first if needed). Add `--save` to also write
+`js/config.local.js`. `npm run setup -- --help` lists the other options.
+
+### On the TV
+
+Fill in Settings directly. The LG ThinQ phone app's remote has a keyboard
+that types into the TV, so you can paste the token there.
+
+## Keep Developer Mode from expiring
+
+A Developer Mode session lasts a limited time. When it runs out, the TV
+removes sideloaded apps, including this one. Pressing *Extend* in the
+Developer Mode app resets the timer. Home Assistant can do that for you every
+day:
+
+1. With the TV on, run:
+
+   ```sh
+   npm run devmode
+   ```
+
+   It reads the session token from the TV over the Developer Mode connection
+   that ares-cli already uses, shows how long is left, and prints two
+   `secrets.yaml` lines. `npm run devmode -- --renew` also extends the
+   session right away.
+2. Add those two lines to `/config/secrets.yaml`.
+3. Copy [`homeassistant/packages/webos_devmode.yaml`](homeassistant/packages/webos_devmode.yaml)
+   to `/config/packages/`. If you don't use packages yet, add this to
+   `configuration.yaml`:
+
+   ```yaml
+   homeassistant:
+     packages: !include_dir_named packages
+   ```
+
+4. Restart Home Assistant.
+
+You get:
+
+* A daily renewal at 04:17 and at Home Assistant start-up.
+* A **LG webOS dev mode remaining** sensor, in hours.
+* A Home Assistant notification if renewal fails or less than 48 hours are
+  left.
+* A banner in the app's top bar when less than 72 hours are left (red under 24).
+
+If renewals start failing with "Check user session", the session has already
+expired, or you signed in to the Developer Mode app again and got a new token.
+Sign in on the TV, reinstall the app if it was removed, then run
+`npm run devmode` again and update `secrets.yaml`.
+
+This uses the same LG web request as the *Extend* button
+(`developer.lge.com/secure/ResetDevModeSession.dev`). LG doesn't document it
+and could change it. A rooted TV with Homebrew Channel has no expiry at all.
+
+## Pre-filling settings in the package
+
+To bake settings into the .ipk instead, create `js/config.local.js` (git
+ignored; `npm run setup -- --save` writes it) before `npm run package`:
 
 ```js
 Object.assign(window.EUFY_VIEWER_DEFAULTS, {
@@ -151,6 +243,9 @@ npm run serve     # app on http://localhost:8080
 npm test          # headless end-to-end test against the mocks
 ```
 
+`curl 'localhost:8123/mock/devmode?hours=20'` shows the Developer Mode
+banner.
+
 Mock triggers: `curl localhost:8123/mock/ring`,
 `curl 'localhost:8123/mock/motion?camera=driveway'`,
 `curl 'localhost:8123/mock/show?camera=backyard'`.
@@ -167,9 +262,10 @@ appinfo.json          webOS app manifest
 index.html            screens: grid, full screen, settings, pop-up
 css/app.css           1920×1080 TV styles
 js/config.js          default settings (override in js/config.local.js)
+js/vendor/qrcode.js   QR code generator (Kazuhiko Arase, MIT)
 js/ha.js              Home Assistant WebSocket client
 js/players.js         WebRTC / MSE / HLS / MJPEG / snapshot players + fallback
 js/app.js             UI, remote navigation, pop-ups, launch params
-homeassistant/        example go2rtc config and automations
-tools/                mock HA and go2rtc, smoke test, packaging script
+homeassistant/        go2rtc config, automations, setup blueprint, Developer Mode package
+tools/                setup wizard, Developer Mode helper, mocks, smoke test, packaging
 ```

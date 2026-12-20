@@ -10,6 +10,7 @@
   <header id="topbar">
     <div class="brand"><span class="logo"></span>Cam Viewer</div>
     <div id="conn" class="conn"><span class="dot"></span><span class="label">Not connected</span></div>
+    <div id="devmode" class="devmode hidden"></div>
     <div id="clock" class="clock"></div>
   </header>
 
@@ -41,6 +42,7 @@
 
   <section id="settings" class="screen hidden" aria-label="Settings">
     <div class="panel">
+      <div class="panel-main">
       <h1>Settings</h1>
       <div class="form">
         <label>Home Assistant URL
@@ -87,6 +89,17 @@
         <button id="s-test" class="btn focusable">Test pop-up</button>
         <button id="s-cancel" class="btn focusable">Back</button>
       </div>
+      </div>
+      <div class="panel-side" id="phone-setup">
+        <h2>Set up from your phone</h2>
+        <div id="setup-qr" class="qr"></div>
+        <ol>
+          <li>Scan to add the <b>Eufy Cam Viewer setup</b> script to Home Assistant.</li>
+          <li>In Home Assistant, create a long-lived token (Profile → Security).</li>
+          <li>Run the script, paste the token, and choose this TV. Settings arrive here automatically.</li>
+        </ol>
+        <p class="tip">Or type here with the keyboard in the LG ThinQ phone app.</p>
+      </div>
     </div>
   </section>
 
@@ -112,6 +125,7 @@
 
   <div id="toast" class="toast hidden"></div>
 
+  <script src="js/vendor/qrcode.js"></script>
   <script src="js/config.js"></script>
   <!-- Optional, git-ignored: Object.assign(EUFY_VIEWER_DEFAULTS, { haUrl: ..., haToken: ... }) -->
   <script src="js/config.local.js"></script>

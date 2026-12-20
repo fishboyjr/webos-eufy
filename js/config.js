@@ -55,5 +55,16 @@ window.EUFY_VIEWER_DEFAULTS = {
 
   // An automation can fire this HA event to pop up any camera:
   //   event: eufy_viewer_show   event_data: { entity_id: camera.front_door }
-  popupEventType: 'eufy_viewer_show'
+  popupEventType: 'eufy_viewer_show',
+
+  // Settings > "Set up from your phone": the QR code imports this script
+  // blueprint into Home Assistant through a My Home Assistant link.
+  // Point it at your fork if you change the app id.
+  setupBlueprintUrl: 'https://github.com/fishboyjr/webos-eufy/blob/HEAD/homeassistant/blueprints/script/eufy_viewer_setup.yaml',
+
+  // Developer Mode expiry warning. The sensor comes from
+  // homeassistant/packages/webos_devmode.yaml (hours left). A banner shows
+  // in the top bar when fewer than devModeWarnHours remain. '' disables it.
+  devModeSensor: 'sensor.lg_webos_dev_mode_remaining',
+  devModeWarnHours: 72
 };

@@ -56,6 +56,7 @@ function check(cond, label) {
     await page.click('#s-save');
     await page.waitForSelector('.tile', { timeout: 5000 });
     check((await page.$$('.tile')).length === 4, 'four camera tiles');
+    check(await page.isHidden('#devmode'), 'no Developer Mode banner while plenty of time is left');
     check(await page.isVisible('.tile.offline .tile-offline'), 'unavailable camera marked offline');
     await page.waitForFunction(() => document.querySelectorAll('.tile-media img[src*="camera_proxy"]').length >= 3);
     await sleep(500);
@@ -135,7 +136,41 @@ function check(cond, label) {
     await page.keyboard.down('F1'); // no-op key to make sure nothing throws
     await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 403, bubbles: true })));
     check(await page.isVisible('#settings'), 'red button opens settings');
+    const qrLink = await page.getAttribute('#setup-qr', 'data-link');
+    check(/^https:\/\/my\.home-assistant\.io\/redirect\/blueprint_import\/\?blueprint_url=https%3A%2F%2Fgithub\.com%2F.+eufy_viewer_setup\.yaml$/.test(qrLink || ''),
+      'settings shows a QR code for the HA setup blueprint');
+    check(await page.isVisible('#setup-qr svg path'), 'QR code is drawn');
     await page.screenshot({ path: path.join(SHOTS, '4-settings.png') });
+    await page.keyboard.press('Escape');
+
+    // Developer Mode running out -> banner in the top bar
+    await get('/mock/devmode?hours=30');
+    await page.waitForSelector('#devmode:not(.hidden)', { timeout: 3000 });
+    check((await page.textContent('#devmode')) === 'Developer Mode expires in 30 h', 'Developer Mode banner appears below 72 h');
+    await get('/mock/devmode?hours=10');
+    await page.waitForSelector('#devmode.bad');
+    check(true, 'banner turns red below 24 h');
+    await page.screenshot({ path: path.join(SHOTS, '6-devmode.png') });
+
+    // Settings arriving in launch params (HA setup script / npm run setup),
+    // on a fresh TV with nothing saved: no settings screen, straight to cameras.
+    const fresh = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+    const p2 = await fresh.newPage();
+    p2.on('pageerror', e => errors.push(e.message));
+    const params = { setup: { haUrl: 'localhost:' + PORT, haToken: 'dev', go2rtcUrl: '' } };
+    await p2.goto('file://' + path.join(ROOT, 'index.html') + '?params=' + encodeURIComponent(JSON.stringify(params)));
+    await p2.waitForSelector('.tile', { timeout: 5000 });
+    check(await p2.isHidden('#settings'), 'launch-param setup skips the settings screen');
+    const saved = await p2.evaluate(() => JSON.parse(localStorage.getItem('eufyViewer.settings')));
+    check(saved.haUrl === 'http://localhost:' + PORT && saved.haToken === 'dev', 'launch-param setup is saved');
+    // A relaunch while running (webOSRelaunch) with a bad token is reported, not saved silently.
+    await p2.evaluate(() => {
+      window.PalmSystem = { launchParams: JSON.stringify({ setup: { haUrl: 'localhost:1', haToken: '' } }) };
+      document.dispatchEvent(new CustomEvent('webOSRelaunch', { detail: {} }));
+    });
+    await p2.waitForSelector('#toast:not(.hidden)');
+    check(/missing the URL or token/.test(await p2.textContent('#toast')), 'incomplete setup params are rejected');
+    await fresh.close();
 
     check(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join('; ') : ''));
     console.log('\nAll checks passed. Screenshots in ' + SHOTS);

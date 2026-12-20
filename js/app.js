@@ -110,6 +110,7 @@
       buildCameras();
       buildTriggers();
       renderGrid();
+      updateDevMode();
       return Promise.all([
         ha.subscribeEvents('state_changed', onStateChanged),
         ha.subscribeEvents(app.settings.popupEventType || 'eufy_viewer_show', onShowEvent)
@@ -202,6 +203,8 @@
     var ns = d.new_state;
     var os = d.old_state;
     if (ns) app.states[id] = ns; else delete app.states[id];
+
+    if (id === app.settings.devModeSensor) { updateDevMode(); return; }
 
     if (id.indexOf('camera.') === 0) {
       var tile = document.querySelector('.tile[data-id="' + id + '"]');
@@ -534,6 +537,7 @@
     document.body.setAttribute('data-screen', name);
     if (name === 'settings') {
       fillSettings();
+      renderSetupQr();
       settingsMsg(message || '', !!message);
       focus($('s-haUrl'));
     } else if (name === 'home') {
@@ -677,8 +681,39 @@
     try { return JSON.parse(raw); } catch (e) { return null; }
   }
 
+  /**
+   * Settings sent in launch params, by the Home Assistant setup script
+   * (webostv.command system.launcher/launch) or `npm run setup`
+   * (ares-launch --params). Returns true if settings were saved.
+   */
+  function takeSetup(setup) {
+    if (!setup || typeof setup !== 'object') return false;
+    var haUrl = normalizeUrl(setup.haUrl || setup.ha_url);
+    var token = String(setup.haToken || setup.token || '').trim();
+    if (!haUrl || !token) {
+      toast('Setup from Home Assistant is missing the URL or token');
+      return false;
+    }
+    var changes = { haUrl: haUrl, haToken: token };
+    var g2r = setup.go2rtcUrl !== undefined ? setup.go2rtcUrl : setup.go2rtc_url;
+    if (g2r) changes.go2rtcUrl = normalizeUrl(g2r); // blank keeps the current one
+    saveSettings(changes);
+    toast('Settings received. Connecting to ' + hostOf(haUrl) + '…');
+    return true;
+  }
+
   function handleLaunchParams(p) {
     if (!p) return;
+    if (p.setup) {
+      var setup = p.setup;
+      delete p.setup;
+      if (takeSetup(setup)) {
+        if (p.camera || p.entity_id) app.pendingLaunch = p;
+        showScreen('home');
+        connect();
+        return;
+      }
+    }
     var cam = p.camera || p.entity_id;
     if (!cam) return;
     if (!app.ha || !app.ha.connected || !app.cameras.length) { app.pendingLaunch = p; return; }
@@ -686,6 +721,35 @@
     if (idx === -1) return;
     if (p.popup) showPopup(cam, p.reason || 'Alert', p.seconds);
     else openViewer(idx);
+  }
+
+  // -------------------------------------------------------- dev mode
+  /** Banner when the TV's Developer Mode session is about to expire. */
+  function updateDevMode() {
+    var el = $('devmode');
+    var st = app.settings.devModeSensor && app.states[app.settings.devModeSensor];
+    var hours = st ? parseFloat(st.state) : NaN;
+    var warn = parseFloat(app.settings.devModeWarnHours) || 72;
+    if (isNaN(hours) || hours >= warn) { el.classList.add('hidden'); return; }
+    el.textContent = hours <= 0
+      ? 'Developer Mode expired: renew it in the Developer Mode app'
+      : 'Developer Mode expires in ' + (hours < 48 ? Math.round(hours) + ' h' : Math.round(hours / 24) + ' days');
+    el.className = 'devmode' + (hours < 24 ? ' bad' : '');
+  }
+
+  // ---------------------------------------------------------------- setup QR
+  function renderSetupQr() {
+    var box = $('setup-qr');
+    var side = $('phone-setup');
+    var url = app.settings.setupBlueprintUrl;
+    if (!url || typeof window.qrcode !== 'function') { side.classList.add('hidden'); return; }
+    var link = 'https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=' + encodeURIComponent(url);
+    if (box.getAttribute('data-link') === link) return;
+    var qr = window.qrcode(0, 'M');
+    qr.addData(link);
+    qr.make();
+    box.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true, alt: 'QR code: ' + link });
+    box.setAttribute('data-link', link);
   }
 
   // ---------------------------------------------------------------- misc
@@ -734,13 +798,22 @@
     if (window.PalmSystem && window.PalmSystem.launchParams) {
       app.pendingLaunch = parseLaunchParams(window.PalmSystem.launchParams);
     }
-    // Desktop testing: index.html?camera=camera.front_door
+    // Desktop testing: index.html?camera=camera.front_door or ?params={json}
     var q = /[?&]camera=([^&]+)/.exec(location.search);
     if (q) app.pendingLaunch = { camera: decodeURIComponent(q[1]) };
+    q = /[?&]params=([^&]+)/.exec(location.search);
+    if (q) app.pendingLaunch = parseLaunchParams(decodeURIComponent(q[1]));
+    // Settings in the launch params are saved before the first connect.
+    if (app.pendingLaunch && app.pendingLaunch.setup) {
+      takeSetup(app.pendingLaunch.setup);
+      delete app.pendingLaunch.setup;
+    }
 
     document.addEventListener('webOSRelaunch', function (e) {
-      var p = parseLaunchParams(e.detail) ||
-              parseLaunchParams(window.PalmSystem && window.PalmSystem.launchParams);
+      // Params arrive in the event detail on some webOS versions and in
+      // PalmSystem.launchParams on others; an empty detail means "look there".
+      var p = parseLaunchParams(e.detail);
+      if (!p || !Object.keys(p).length) p = parseLaunchParams(window.PalmSystem && window.PalmSystem.launchParams);
       handleLaunchParams(p);
       if (window.PalmSystem && window.PalmSystem.activate) window.PalmSystem.activate();
     });
