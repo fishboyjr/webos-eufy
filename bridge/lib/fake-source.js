@@ -81,6 +81,11 @@ class FakeSource extends EventEmitter {
     if (!c.online) return Promise.reject(new Error('camera is offline'));
     if (!this.ff) return Promise.reject(new Error('ffmpeg not found'));
     this.starts.push(serial);
+    // Like a HomeBase: starting one of its cameras ends the other's stream.
+    if (c.station) CAMS.forEach(o => {
+      const op = o !== c && o.station === c.station && this.procs.get(o.serial);
+      if (op) op.kill('SIGKILL');
+    });
     const h265 = process.env.FAKE_H265 === '1';
     // Doorbells send a tall picture, like the Video Doorbell Dual (two cameras stacked).
     const w = c.doorbell ? 800 : 1280, h = c.doorbell ? 1150 : 720;

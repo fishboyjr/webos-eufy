@@ -252,16 +252,19 @@ class LiveManager {
     }
     s = { serial, viewers: new Set(), gop: [], gopBytes: 0, info: null, restarts: 0 };
     this.sessions.set(serial, s);
-    // A HomeBase streams one of its cameras at a time: the newest request
-    // (a ring pop-up, or a camera just opened) takes over from the other.
+    // A HomeBase streams one of its cameras at a time: starting this one
+    // ends the other's stream (eufy does that itself; sending a stop as
+    // well can end the new stream too). Let the other go, and don't
+    // restart it, or the two would keep taking the HomeBase from each other.
     const station = this.stationOf(serial);
-    const busy = station && station !== serial ? Array.from(this.sessions.values())
-      .filter(o => o !== s && this.stationOf(o.serial) === station) : [];
-    const freed = Promise.all(busy.map(o => {
-      this.log.info('[live] ' + serial + ': its HomeBase streams one camera at a time, stopping ' + o.serial);
-      return this.endSession(o);
-    }));
-    s.ready = freed.then(() => this.begin(s)).then(() => s, err => {
+    if (station && station !== serial) {
+      this.sessions.forEach(o => {
+        if (o === s || this.stationOf(o.serial) !== station) return;
+        this.log.info('[live] ' + serial + ': its HomeBase streams one camera at a time, so ' + o.serial + ' stops');
+        this.endSession(o);
+      });
+    }
+    s.ready = this.begin(s).then(() => s, err => {
       this.sessions.delete(serial);
       throw err;
     });
@@ -341,13 +344,13 @@ class LiveManager {
     return c && c.station;
   }
 
-  /** Stop a session now, closing its viewers. */
+  /** Forget a session whose stream the HomeBase is ending, closing its viewers. */
   endSession(o) {
     this.sessions.delete(o.serial);
     clearTimeout(o.idleTimer);
     this.dropEncoder(o);
     o.viewers.forEach(v => v.close());
-    return Promise.resolve(this.source.stopLive(o.serial)).catch(() => {});
+    if (this.source.forgetLive) this.source.forgetLive(o.serial);
   }
 
   dropEncoder(s) {

@@ -192,6 +192,11 @@ class EufySource extends EventEmitter {
     return entry.promise;
   }
 
+  /** The HomeBase is switching to another camera: this stream ends by itself. */
+  forgetLive(serial) {
+    this.live.delete(serial);
+  }
+
   stopLive(serial) {
     this.live.delete(serial);
     return this.driver.stopStationLivestream(serial).catch(() => {});
