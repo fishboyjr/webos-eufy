@@ -98,7 +98,8 @@ class FakeSource extends EventEmitter {
     // eufy takes a few seconds to start a stream; keep the test quick.
     return new Promise(resolve => setTimeout(() => resolve({
       // Like eufy, report a size that isn't this camera's (the doorbell's).
-      codec: h265 ? 'h265' : 'h264', fps: 15, width: 1600, height: 2300, video: p.stdout
+      // ...and, like the doorbell, H.265 announced as H.264.
+      codec: 'h264', fps: 15, width: 1600, height: 2300, video: p.stdout
     }), 400));
   }
 

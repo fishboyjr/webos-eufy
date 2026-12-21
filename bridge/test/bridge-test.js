@@ -287,6 +287,7 @@ function startBridge(home, port, env) {
     await sleep(1500);
     const u1 = await p2.evaluate(() => document.querySelector('#viewer-stage video').currentTime);
     check(u1 > u0, 'H.265 camera plays after transcoding to H.264');
+    check(/sends h265 \(eufy said h264\)/.test(bridge265.log), 'H.265 announced as H.264 is recognised from the stream');
 
     check(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join('; ') : ''));
     console.log('\nAll bridge checks passed. Screenshots in ' + SHOTS);

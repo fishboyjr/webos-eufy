@@ -27,6 +27,29 @@ function nalTypes(buf, codec) {
   return types;
 }
 
+/**
+ * The codec of an Annex B buffer, from its NAL headers, or null if it can't
+ * tell. eufy's stream metadata can name the wrong one: the Video Doorbell
+ * Dual has sent H.265 announced as H.264, which then never shows a keyframe.
+ */
+function sniffCodec(buf) {
+  for (let i = 0; i + 4 < buf.length; i++) {
+    if (buf[i] !== 0 || buf[i + 1] !== 0) continue;
+    let h;
+    if (buf[i + 2] === 1) h = i + 3;
+    else if (buf[i + 2] === 0 && buf[i + 3] === 1) h = i + 4;
+    else continue;
+    if (h + 1 >= buf.length) break;
+    const b0 = buf[h], b1 = buf[h + 1];
+    // H.265: VPS/SPS/PPS/IDR headers are 0x40 0x01, 0x42 0x01, 0x44 0x01, 0x26/0x28 0x01.
+    if ((b0 === 0x40 || b0 === 0x42 || b0 === 0x44) && b1 === 0x01) return 'h265';
+    // H.264: SPS (type 7) or IDR (type 5), forbidden bit clear and used as a reference.
+    if ((b0 & 0x80) === 0 && (b0 & 0x60) && ((b0 & 0x1f) === 7 || (b0 & 0x1f) === 5)) return 'h264';
+    i = h;
+  }
+  return null;
+}
+
 function isParamSet(t, codec) {
   return codec === 'h265' ? (t === 32 || t === 33) : t === 7;
 }
@@ -249,6 +272,7 @@ class LiveManager {
     return this.source.startLive(s.serial).then(info => {
       s.info = info;
       s.ended = false;
+      s.codecKnown = false;   // check the codec eufy names against the stream
       info.video.on('data', chunk => this.onData(s, chunk));
       info.video.on('error', () => {});
       this.log.info('[live] ' + s.serial + ' started (' + info.codec + ', ' + (info.width || '?') + 'x' + (info.height || '?') + ')');
@@ -256,6 +280,16 @@ class LiveManager {
   }
 
   onData(s, chunk) {
+    if (!s.codecKnown) {
+      const real = sniffCodec(chunk);
+      if (real) {
+        s.codecKnown = true;
+        if (real !== s.info.codec) {
+          this.log.info('[live] ' + s.serial + ' sends ' + real + ' (eufy said ' + s.info.codec + ')');
+          s.info.codec = real;
+        }
+      }
+    }
     const codec = s.info.codec;
     let encFed = false;
     if (nalTypes(chunk, codec).some(n => isParamSet(n.type, codec))) {
@@ -481,4 +515,4 @@ class LiveManager {
   }
 }
 
-module.exports = { LiveManager, nalTypes, avcCodecString };
+module.exports = { LiveManager, nalTypes, avcCodecString, sniffCodec };
