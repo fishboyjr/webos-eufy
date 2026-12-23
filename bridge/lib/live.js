@@ -239,6 +239,7 @@ class LiveManager {
     this.cfg = cfg;
     this.log = log || console;
     this.sessions = new Map(); // serial -> session
+    this.lastDims = new Map(); // serial -> {width, height} of its last stream
     source.on('live-end', serial => this.onEnded(serial));
   }
 
@@ -306,7 +307,7 @@ class LiveManager {
       s.gopBytes = chunk.length;
       if (codec === 'h264' && !s.codecString) s.codecString = avcCodecString(chunk);
       if (s.waiters && s.waiters.length) { const w = s.waiters; s.waiters = []; w.forEach(f => f()); }
-      if (!s.dimP) s.dimP = probeSize(ffmpeg.find(this.cfg) || { path: 'ffmpeg' }, codec, chunk).then(d => { s.dim = d; return d; });
+      if (!s.dimP) s.dimP = probeSize(ffmpeg.find(this.cfg) || { path: 'ffmpeg' }, codec, chunk).then(d => { s.dim = d; if (d) this.lastDims.set(s.serial, d); return d; });
       if (s.enc && !s.enc.started) { s.enc.start(s.gop); encFed = true; }   // start() takes this chunk
     } else if (s.gop.length) {
       s.gop.push(chunk);
@@ -441,21 +442,7 @@ class LiveManager {
       // mid-stream; 'always'; 'never' (copy; H.265 still per transcodeH265).
       const transcode = this.wantsTranscode(s, ff);
       const size = outputSize(s.dim || s.info);
-      if (format === 'mse' && transcode) {
-        const enc = this.encoder(s, ff);
-        let done = false;
-        const viewer = { primed: true, feed() {}, close: () => {
-          if (done) return;
-          done = true;
-          unsub();
-          this.removeViewer(s, viewer);
-          onClose();
-        } };
-        const unsub = enc.subscribe(onOutput, () => viewer.close());
-        this.addViewer(s, viewer);
-        this.log.info('[live] ' + serial + ' viewer joined the shared H.264 stream' + (enc.last ? ' (picture ready)' : ''));
-        return { mime: MSE_MIME, close: viewer.close };
-      }
+      if (format === 'mse' && transcode) return this.joinEncoder(s, onOutput, onClose, 'viewer');
       const args = ['-hide_banner', '-loglevel', 'error',
         '-fflags', '+genpts', '-flags', 'low_delay',
         '-probesize', '256k', '-analyzeduration', '500000',
@@ -506,6 +493,32 @@ class LiveManager {
       this.addViewer(s, viewer);
       return { mime, close: viewer.close };
     });
+  }
+
+  /** A viewer of the shared H.264 encoder (fMP4): init segment, then fragments. */
+  joinEncoder(s, onOutput, onClose, what) {
+    const enc = this.encoder(s, ffmpeg.find(this.cfg));
+    let done = false;
+    const viewer = { primed: true, feed() {}, close: () => {
+      if (done) return;
+      done = true;
+      unsub();
+      this.removeViewer(s, viewer);
+      onClose();
+    } };
+    const unsub = enc.subscribe(onOutput, () => viewer.close());
+    this.addViewer(s, viewer);
+    this.log.info('[live] ' + s.serial + ' ' + what + ' joined the shared H.264 stream' + (enc.last ? ' (picture ready)' : ''));
+    return { mime: MSE_MIME, close: viewer.close };
+  }
+
+  /**
+   * The shared H.264 fMP4 stream, re-encoded whatever `transcode` says
+   * (used for HLS, which needs a keyframe every second). Resolves {close}.
+   */
+  openEncoded(serial, onOutput, onClose, what) {
+    if (!ffmpeg.find(this.cfg)) return Promise.reject(new Error('ffmpeg not found (see bridge README)'));
+    return this.session(serial).then(s => this.joinEncoder(s, onOutput, onClose, what || 'viewer'));
   }
 
   active() {

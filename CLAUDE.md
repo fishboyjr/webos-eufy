@@ -40,6 +40,9 @@ still open.
 | `bridge/test/bridge-test.js` | End-to-end test: fake bridge, mock TV (SSAP on port 28390), app in Chromium |
 | `tools/overlay-test.js` | Experiment showing that webOS can't draw over other apps (see below) |
 | `homeassistant/` | Home Assistant alternative only (blueprint, go2rtc, dev-mode package) |
+| `roku/` | The Roku channel (BrightScript/SceneGraph); see `roku/README.md` and `ROKU.md` |
+| `tools/roku.js` | `npm run roku:package` / `roku:install` / `roku:setup` / `roku:test` |
+| `bridge/lib/hls.js`, `bridge/lib/roku-launcher.js` | HLS for Roku (a copy of the shared H.264 stream); ring launch over ECP |
 
 ## Build and test (here, in the cloud container)
 
@@ -175,6 +178,8 @@ Fixed and pushed in the latest commits, **not yet confirmed by the user**:
   HomeBase stop/start race (`ee7efb7`).
 - View on the alert opening live doorbell video: it failed when eufy
   labelled H.265 as H.264 (`cc1cdad`).
+
+Roku channel (`roku/`): built 2026-12-23, not yet run on the user's Roku.
 
 Open, or ideas the user hasn't asked for yet:
 - Port the bridge to `@mega-yfue/eufy-sdk` as a switchable alternative to

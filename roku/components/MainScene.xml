@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+  Eufy Cam Viewer for Roku. Everything comes from the eufy TV bridge:
+    /api/cameras    the camera list (pictures and HLS URLs)
+    /api/events     long-poll for rings and motion (EventsTask)
+    /api/hls/...    live video
+    /api/app_log    video problems, written to the bridge's log
+-->
+<component name="MainScene" extends="Scene">
+  <interface>
+    <field id="launchArgs" type="assocarray" onChange="onLaunchArgs" />
+    <field id="inputArgs" type="assocarray" onChange="onInputArgs" />
+  </interface>
+  <children>
+    <Rectangle id="bg" width="1920" height="1080" color="#0b0f14" />
+
+    <Group id="home">
+      <Label id="title" translation="[96,44]" text="Eufy Cam Viewer" font="font:LargeBoldSystemFont" color="#e8edf2" />
+      <Label id="status" translation="[1000,58]" width="824" horizAlign="right" font="font:SmallSystemFont" color="#8a96a3" />
+      <MarkupGrid id="grid" translation="[96,150]" itemComponentName="CameraTile"
+        numColumns="3" numRows="2" itemSize="[560,344]" itemSpacing="[44,44]"
+        drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
+      <Label id="empty" translation="[96,420]" width="1728" horizAlign="center" wrap="true"
+        font="font:MediumSystemFont" color="#8a96a3" />
+      <Label id="hint" translation="[96,1000]" width="1728" font="font:SmallestSystemFont" color="#8a96a3"
+        text="OK  Open camera        *  Settings        Replay  Reload" />
+    </Group>
+
+    <Group id="viewer" visible="false">
+      <Rectangle width="1920" height="1080" color="#000000" />
+      <Video id="video" width="1920" height="1080" enableUI="false" />
+      <Label id="viewerName" translation="[60,40]" font="font:MediumBoldSystemFont" color="#ffffff" />
+      <Label id="viewerMsg" translation="[0,500]" width="1920" horizAlign="center" wrap="true"
+        font="font:MediumSystemFont" color="#ffffff" />
+      <Label id="viewerHint" translation="[60,1010]" width="1800" font="font:SmallestSystemFont" color="#c0c8d0"
+        text="Left / Right  Other camera        Back  Grid" />
+    </Group>
+
+    <Group id="popup" visible="false">
+      <Rectangle id="popupFrame" color="#161c24" />
+      <Rectangle id="popupStage" color="#000000" />
+      <Video id="popupVideo" enableUI="false" />
+      <Poster id="popupPic" loadDisplayMode="scaleToFit" visible="false" />
+      <Label id="popupMsg" horizAlign="center" wrap="true" font="font:SmallestSystemFont" color="#ffffff" />
+      <Label id="popupName" font="font:SmallBoldSystemFont" color="#e8edf2" />
+      <Label id="popupReason" font="font:SmallestBoldSystemFont" color="#ffb347" />
+      <Label id="popupCount" horizAlign="right" font="font:SmallestSystemFont" color="#8a96a3" />
+      <Label id="popupHint" font="font:SmallestSystemFont" color="#8a96a3" text="OK  Full screen    Back  Close" />
+    </Group>
+
+    <Group id="settings" visible="false">
+      <Rectangle width="1920" height="1080" color="#0b0f14" />
+      <Label translation="[160,100]" text="Settings" font="font:LargeBoldSystemFont" color="#e8edf2" />
+      <LabelList id="settingsList" translation="[160,220]" itemSize="[1200,72]" itemSpacing="[0,10]"
+        focusBitmapBlendColor="#3ea6ff" />
+      <Label id="settingsMsg" translation="[160,700]" width="1600" wrap="true" font="font:SmallSystemFont" color="#ffb347" />
+      <Label translation="[160,820]" width="1600" wrap="true" font="font:SmallestSystemFont" color="#8a96a3"
+        text="The bridge URL and token are on the bridge's status page on the Mac (http://localhost:8124). Easiest: on the Mac, run npm run roku:setup and they arrive here by themselves." />
+    </Group>
+
+    <ApiTask id="camerasTask" />
+    <EventsTask id="events" />
+    <Timer id="picTimer" duration="5" repeat="true" />
+    <Timer id="popupTimer" duration="0.5" repeat="true" />
+    <Timer id="retryTimer" duration="3" repeat="false" />
+    <Timer id="reconnectTimer" duration="10" repeat="false" />
+  </children>
+  <script type="text/brightscript" uri="pkg:/components/MainScene.brs" />
+</component>

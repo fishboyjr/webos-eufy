@@ -18,7 +18,11 @@
     "test:bridge": "node bridge/test/bridge-test.js",
     "bridge:pair-tv": "npm --prefix bridge run pair-tv",
     "bridge:test-tv": "npm --prefix bridge run test-tv",
-    "overlay-test": "node tools/overlay-test.js"
+    "overlay-test": "node tools/overlay-test.js",
+    "roku:package": "node tools/roku.js package",
+    "roku:install": "node tools/roku.js install",
+    "roku:setup": "node tools/roku.js setup",
+    "roku:test": "node tools/roku.js test"
   },
   "devDependencies": {
     "@webos-tools/cli": "^3.1.0",

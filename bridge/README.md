@@ -135,6 +135,9 @@ Restart the service after editing: `node bin/service.js restart`.
   HomeBase show snapshots; cameras that connect over Wi-Fi by themselves
   stay live.
 * The TV app writes its video problems to this log as `[app] …` lines.
+* **Roku:** the same bridge serves the Roku channel (`roku/README.md`):
+  live HLS, a JSON camera list and events, and on a ring it switches the
+  Roku to the channel (`rokuHost`, `rokuLaunchOn`).
 * Live video reaches the TV as fragmented MP4 (MSE), or MJPEG as a fallback.
   Audio isn't passed through yet.
 * **Security**: anything on your network that has the token can see your

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- One HTTP request off the render thread. Set url (and method/body), then control = "RUN"; observe done. -->
+<component name="ApiTask" extends="Task">
+  <interface>
+    <field id="url" type="string" />
+    <field id="method" type="string" value="GET" />
+    <field id="body" type="string" />
+    <field id="timeoutMs" type="integer" value="10000" />
+    <field id="status" type="integer" value="0" />
+    <field id="response" type="string" />
+    <field id="done" type="boolean" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/ApiTask.brs" />
+</component>

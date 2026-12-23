@@ -12,6 +12,7 @@ const { BridgeServer } = require('../lib/server');
 const { DevMode } = require('../lib/devmode');
 const { TvLauncher } = require('../lib/tv-launcher');
 const { TvNotifier } = require('../lib/tv-notify');
+const { RokuLauncher } = require('../lib/roku-launcher');
 
 function arg(name) {
   const i = process.argv.indexOf('--' + name);
@@ -41,7 +42,8 @@ async function main() {
   const devmode = new DevMode(cfg, log);
   const launcher = new TvLauncher(cfg, log);
   const notifier = new TvNotifier(cfg, source, log);
-  const server = new BridgeServer({ config: cfg, source, devmode, launcher, notifier, log, fake });
+  const roku = new RokuLauncher(cfg, log);
+  const server = new BridgeServer({ config: cfg, source, devmode, launcher, notifier, roku, log, fake });
 
   const port = await server.listen();
   log.info('eufy TV bridge ' + (fake ? '(FAKE cameras) ' : '') + 'listening on port ' + port);

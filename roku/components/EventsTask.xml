@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Long-polls the bridge's /api/events and sets `event` for each one. Change `base` to reconnect. -->
+<component name="EventsTask" extends="Task">
+  <interface>
+    <field id="base" type="string" />
+    <field id="token" type="string" />
+    <field id="event" type="assocarray" alwaysNotify="true" />
+    <field id="connected" type="boolean" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/EventsTask.brs" />
+</component>

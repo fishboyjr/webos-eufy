@@ -63,8 +63,17 @@ function startBridge(home, port, env) {
     ws.send(JSON.stringify({ type: 'response', id: m.id, payload }));
   }));
 
+  // Stand-in for a Roku's ECP (port 8060): records channel launches.
+  const ECP_PORT = 28391;
+  const roku = { launches: [], front: 'tvinput.hdmi1' };
+  const ecpServer = http.createServer((q, r) => {
+    if (q.url === '/query/active-app') return r.end('<active-app><app id="' + roku.front + '">Front</app></active-app>');
+    if (q.method === 'POST' && q.url.indexOf('/launch/dev?') === 0) roku.launches.push(new URL(q.url, 'http://roku').searchParams);
+    r.end('');
+  }).listen(ECP_PORT);
+
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
-    token, idleStopSeconds: 2, devModeToken: 'abc123devmode',
+    token, idleStopSeconds: 2, devModeToken: 'abc123devmode', rokuHost: '127.0.0.1:' + ECP_PORT,
     launchOn: ['ring'], tvUrl: 'ws://127.0.0.1:' + SSAP_PORT, notifyPicture: true, prewarmSeconds: 3, transcode: 'always'
   }));
 
@@ -152,6 +161,9 @@ function startBridge(home, port, env) {
     check(launches.length === 1 && lp.popup === true && lp.camera === 'camera.front_door' && lp.reason === 'Doorbell',
       'doorbell ring opens the app on the TV (' + JSON.stringify(lp) + ')');
     check(/\[event\] Front Door: ring/.test(bridge.log), 'bridge logs the ring');
+    for (let i = 0; i < 20 && !roku.launches.length; i++) await sleep(100);
+    check(roku.launches.length === 1 && roku.launches[0].get('contentId') === 'camera.front_door' && roku.launches[0].get('mediaType') === 'live',
+      'ring opens the channel on the Roku, on the doorbell (ECP launch)');
     check(/\[live\] T8210P0000000001 warming up/.test(bridge.log), 'ring notification warms up the doorbell stream for View');
     for (let i = 0; i < 40 && !ssap.requests.some(r => /createToast/.test(r.uri)); i++) await sleep(250);
     const toastReq = ssap.requests.find(r => /createToast/.test(r.uri));
@@ -202,6 +214,34 @@ function startBridge(home, port, env) {
     // Wrong token is refused everywhere.
     const r = await new Promise(res => http.get('http://127.0.0.1:' + PORT + '/api/camera_proxy/camera.front_door?token=nope', x => { x.resume(); res(x.statusCode); }));
     check(r === 401, 'pictures need the bridge token');
+
+    // Roku: plain JSON cameras, HLS, events by long-poll.
+    const camsJson = await getJson(PORT, '/api/cameras?token=' + token);
+    const drive = camsJson.find(c => c.id === 'camera.driveway');
+    const door = camsJson.find(c => c.id === 'camera.front_door');
+    check(camsJson.length === 3 && drive.homebase && !drive.doorbell && door.doorbell && door.tall && !drive.tall &&
+      /^\/api\/hls\/camera\.driveway\/index\.m3u8\?token=/.test(drive.hls), '/api/cameras lists cameras with HLS URLs (doorbell tall)');
+    const fetchText = u => new Promise((res, rej) => http.get('http://127.0.0.1:' + PORT + u, x => {
+      let b = Buffer.alloc(0); x.on('data', d => { b = Buffer.concat([b, d]); }); x.on('end', () => res({ status: x.statusCode, body: b }));
+    }).on('error', rej));
+    const pl = await fetchText(drive.hls);
+    const segs = pl.body.toString().split('\n').filter(l => /^seg\d{5}\.ts\?token=/.test(l));
+    check(pl.status === 200 && segs.length >= 2 && /#EXT-X-TARGETDURATION:1/.test(pl.body), 'HLS playlist with 1 s segments that carry the token');
+    const seg = await fetchText('/api/hls/camera.driveway/' + segs[segs.length - 1]);
+    const segFile = path.join(home, 'seg.ts');
+    fs.writeFileSync(segFile, seg.body);
+    const probeSeg = require('child_process').spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=codec_name,width,height', '-of', 'csv=p=0', segFile], { encoding: 'utf8' });
+    const segInfo = probeSeg.stdout.trim().split('\n')[0];
+    check(seg.status === 200 && segInfo === 'h264,1280,720', 'HLS segment is H.264 at the real size (' + segInfo + ')');
+    check((await fetchText('/api/hls/camera.driveway/index.m3u8')).status === 401, 'HLS needs the token');
+    const ev0 = await getJson(PORT, '/api/events?token=' + token);
+    const poll = getJson(PORT, '/api/events?timeout=10&since=' + ev0.seq + '&token=' + token);
+    await sleep(300);
+    await getJson(PORT, '/fake/event?camera=driveway&kind=person');
+    const ev1 = await poll;
+    check(ev1.events.length === 1 && ev1.events[0].camera === 'camera.driveway' && ev1.events[0].kind === 'person' && ev1.events[0].state === 'on',
+      'events long-poll answers when something happens');
+    await sleep(500);
 
     // A TV that ignores toasts with a picture still gets one without.
     ssap.dropIcons = true;
@@ -301,6 +341,7 @@ function startBridge(home, port, env) {
     ssapServer.close();
     bridge.kill();
     if (bridge265) bridge265.kill();
+    ecpServer.close();
     lge.close();
   }
 })();

@@ -1,5 +1,12 @@
 # Brief: a Roku version of Eufy Cam Viewer
 
+> **Status (2026-12-23):** the first version is built. The channel is in
+> `roku/` (setup: `roku/README.md`). The bridge has `/api/cameras`,
+> `/api/states`, `/api/events` (long-poll), HLS (`bridge/lib/hls.js`) and the
+> ECP ring launch (`bridge/lib/roku-launcher.js`). The bridge's HLS is tested
+> here; **the channel itself hasn't run on a Roku yet** (it passes
+> BrighterScript's validation). The plan below is kept for reference.
+
 Goal: show the user's eufy cameras on a **Roku**, as the webOS app does on their
 LG TV:
 - a grid of cameras;

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- A grid tile: the camera's latest picture and its name. Two posters swap
+     so a refreshed picture replaces the old one without a blank. -->
+<component name="CameraTile" extends="Group">
+  <interface>
+    <field id="itemContent" type="node" onChange="onContent" />
+    <field id="focusPercent" type="float" onChange="onFocus" />
+  </interface>
+  <children>
+    <Rectangle id="frame" width="568" height="352" translation="[-4,-4]" color="#3ea6ff" opacity="0" />
+    <Rectangle id="bg" width="560" height="344" color="#161c24" />
+    <Poster id="picA" width="560" height="300" loadDisplayMode="scaleToFit" />
+    <Poster id="picB" width="560" height="300" loadDisplayMode="scaleToFit" visible="false" />
+    <Label id="name" translation="[18,304]" width="400" height="36" vertAlign="center" font="font:SmallBoldSystemFont" color="#e8edf2" />
+    <Label id="note" translation="[300,304]" width="242" height="36" vertAlign="center" horizAlign="right" font="font:SmallestSystemFont" color="#8a96a3" />
+    <Label id="offline" width="560" height="300" horizAlign="center" vertAlign="center" text="Offline" font="font:MediumBoldSystemFont" color="#ff6b6b" visible="false" />
+  </children>
+  <script type="text/brightscript" uri="pkg:/components/CameraTile.brs" />
+</component>

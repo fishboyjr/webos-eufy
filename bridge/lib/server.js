@@ -14,6 +14,13 @@
  * Cameras appear as camera.<slug>, with binary_sensor.<slug>_motion,
  * _person, _ringing (doorbells) ... that turn on when eufy reports an event.
  *
+ * For players without WebSockets or MSE (the Roku channel):
+ *   GET /api/cameras                    cameras as plain JSON, with URLs
+ *   GET /api/states                     all states (Home Assistant REST style)
+ *   GET /api/events?since=N             long-poll: events after N (waits up to 25 s)
+ *   GET /api/hls/camera.X/index.m3u8    live HLS (see hls.js)
+ *   POST /api/app_log                   a line for this log, from a TV app
+ *
  *   GET /             status page (from this Mac, or with ?token=)
  *   GET /bridge/info  public: {bridge: true, version, ...} for discovery
  */
@@ -22,6 +29,7 @@ const crypto = require('crypto');
 const { URL } = require('url');
 const { WebSocketServer } = require('ws');
 const { LiveManager } = require('./live');
+const { HlsManager } = require('./hls');
 const pkg = require('../package.json');
 
 const KINDS = {
@@ -61,6 +69,11 @@ class BridgeServer {
     this.log = opts.log || console;
     this.fake = !!opts.fake;
     this.live = new LiveManager(this.source, this.cfg, this.log);
+    this.hls = new HlsManager(this.live, this.cfg, this.log);
+    this.roku = opts.roku || null;
+    this.events = [];        // recent events, for /api/events
+    this.eventSeq = 0;
+    this.pollers = new Set();
     this.cams = new Map();     // slug -> {serial, name, model, doorbell, online}
     this.bySerial = new Map(); // serial -> slug
     this.states = {};
@@ -138,14 +151,83 @@ class BridgeServer {
     const id = 'binary_sensor.' + slug + '_' + k.suffix;
     const cam = this.cams.get(slug);
     this.log.info('[event] ' + cam.name + ': ' + e.kind + (e.state ? '' : ' ended'));
+    this.recordEvent({ camera: 'camera.' + slug, name: cam.name, kind: e.kind, label: k.label, state: e.state ? 'on' : 'off', doorbell: !!cam.doorbell });
     if (this.launcher) this.launcher.onEvent(e, 'camera.' + slug);
-    if (this.notifier && this.notifier.onEvent(e, cam, 'camera.' + slug) && cam.online !== false) {
+    const onRoku = this.roku ? this.roku.onEvent(e, 'camera.' + slug) : false;
+    const onTv = this.notifier ? this.notifier.onEvent(e, cam, 'camera.' + slug) : false;
+    if ((onTv || onRoku) && cam.online !== false) {
       // The notification's View opens this camera: have the stream ready.
       const secs = this.cfg.prewarmSeconds === undefined ? 40 : Number(this.cfg.prewarmSeconds);
       if (secs > 0) this.live.prewarm(e.serial, secs);
     }
     if (!this.states[id]) this.setState(id, 'off', { friendly_name: cam.name + ' ' + k.label, device_class: k.device_class });
     this.setState(id, e.state ? 'on' : 'off');
+  }
+
+  /** Keep the event for /api/events and answer waiting long-polls. */
+  recordEvent(ev) {
+    ev.seq = ++this.eventSeq;
+    ev.time = new Date().toISOString();
+    this.events.push(ev);
+    if (this.events.length > 100) this.events.shift();
+    this.pollers.forEach(p => p.answer());
+  }
+
+  /** The cameras as plain JSON, with ready-made URLs (for the Roku channel). */
+  cameraList() {
+    const t = '?token=' + encodeURIComponent(this.cfg.token);
+    return Array.from(this.cams.entries()).map(([slug, c]) => ({
+      id: 'camera.' + slug, name: c.name, model: c.model, online: c.online !== false,
+      doorbell: !!c.doorbell, homebase: !!(c.station && c.station !== c.serial),
+      tall: this.isTall(c),
+      picture: '/api/camera_proxy/camera.' + slug + t,
+      hls: '/api/hls/camera.' + slug + '/index.m3u8' + t
+    })).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** Taller than wide: from its last stream, else the Video Doorbell Dual (T8213). */
+  isTall(c) {
+    const d = this.live.lastDims.get(c.serial);
+    if (d) return d.height > d.width * 1.05;
+    return /^T8213/.test(c.model || '') || /^T8213/.test(c.serial || '');
+  }
+
+  serveEvents(url, req, res, send) {
+    const since = url.searchParams.has('since') ? parseInt(url.searchParams.get('since'), 10) : null;
+    const wait = Math.min(55, Math.max(0, parseInt(url.searchParams.get('timeout') || '25', 10) || 0)) * 1000;
+    const answer = () => {
+      const events = since === null ? [] : this.events.filter(e => e.seq > since);
+      send(200, JSON.stringify({ seq: this.eventSeq, events }), 'application/json');
+    };
+    // No `since` (first call), something new, or no wait: answer now.
+    if (since === null || since < this.eventSeq || !wait) return answer();
+    const p = { answer: () => { clearTimeout(p.timer); this.pollers.delete(p); answer(); } };
+    p.timer = setTimeout(p.answer, wait);
+    this.pollers.add(p);
+    req.on('close', () => { clearTimeout(p.timer); this.pollers.delete(p); });
+  }
+
+  serveHls(p, url, res, send) {
+    const m = /^\/api\/hls\/(?:camera\.)?([^/]+)\/([^/]+)$/.exec(p);
+    const cam = m && this.cams.get(decodeURIComponent(m[1]));
+    if (!cam) return send(404, 'Not found');
+    const file = m[2];
+    if (file === 'index.m3u8') {
+      if (!cam.online) return send(503, 'Camera offline');
+      this.hls.open(cam.serial).then(st => {
+        res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store' });
+        res.end(st.playlist(this.cfg.token));
+      }, err => {
+        this.log.warn('[hls] ' + cam.name + ': no video for the player (' + err.message + ')');
+        send(503, 'No video: ' + err.message);
+      });
+      return;
+    }
+    const st = this.hls.get(cam.serial);
+    const data = st && st.segment(file);
+    if (!data) return send(404, 'No such segment');
+    res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Content-Length': data.length, 'Cache-Control': 'no-store' });
+    res.end(data);
   }
 
   onPicture(serial) {
@@ -257,6 +339,11 @@ class BridgeServer {
       });
       return;
     }
+
+    if (p === '/api/cameras') return send(200, JSON.stringify(this.cameraList()), 'application/json');
+    if (p === '/api/states') return send(200, JSON.stringify(Object.values(this.states)), 'application/json');
+    if (p === '/api/events') return this.serveEvents(url, req, res, send);
+    if (p.indexOf('/api/hls/') === 0) return this.serveHls(p, url, res, send);
 
     // The TV app reports its video problems here, so they show in this log.
     if (p === '/api/app_log' && req.method === 'POST') {
@@ -418,6 +505,8 @@ class BridgeServer {
   }
 
   close() {
+    this.hls.closeAll();
+    this.pollers.forEach(p => p.answer());
     this.live.stopAll();
     if (this.server) this.server.close();
   }

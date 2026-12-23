@@ -59,6 +59,13 @@ const DEFAULTS = {
   // ('' = the address ares-setup-device knows).
   tvDevice: '',
   tvHost: '',
+  // Roku (see roku-launcher.js): its address ('' = no Roku), the channel id
+  // ('dev' when sideloaded) and the events that switch it to the channel.
+  rokuHost: '',
+  rokuChannelId: 'dev',
+  rokuLaunchOn: ['ring'],
+  // HLS (for Roku): stop a camera's HLS this long after the last fetch.
+  hlsIdleSeconds: 20,
   devModeRenewHour: 4
 };
 
