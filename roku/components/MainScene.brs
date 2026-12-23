@@ -296,7 +296,7 @@ sub openViewer(i as integer)
     m.home.visible = false
     m.viewer.visible = true
     m.viewer.setFocus(true)
-    m.top.findNode("viewerName").text = cam.name
+    viewerTitle()
     m.video.control = "stop"
     if not cam.online
         m.top.findNode("viewerMsg").text = "Camera offline"
@@ -305,6 +305,14 @@ sub openViewer(i as integer)
     m.viewerTries = 0
     m.viewerOpened = m.clock.TotalMilliseconds()
     playViewer()
+end sub
+
+' The camera's name, and "Sound off" while muted (OK toggles it).
+sub viewerTitle()
+    if m.viewerIndex < 0 then return
+    t = m.cameras[m.viewerIndex].name
+    if m.video.mute then t = t + "  ·  Sound off"
+    m.top.findNode("viewerName").text = t
 end sub
 
 sub playViewer()
@@ -414,6 +422,7 @@ sub showPopup(camId as string, reason as string, live as boolean)
         c.streamFormat = "hls"
         c.live = true
         m.popupVideo.content = c
+        m.popupVideo.mute = true          ' the pop-up stays silent; OK opens full screen with sound
         m.popupVideo.visible = true
         m.popupPic.visible = false
         m.top.findNode("popupMsg").text = "Waiting for the camera…"
@@ -504,6 +513,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
             openViewer((m.viewerIndex - 1 + n) mod n)
         else if key = "right" and n > 0
             openViewer((m.viewerIndex + 1) mod n)
+        else if key = "OK"
+            m.video.mute = not m.video.mute
+            viewerTitle()
         end if
         return true
     end if

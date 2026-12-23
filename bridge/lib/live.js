@@ -90,6 +90,7 @@ function avcCodecString(buf) {
 }
 
 const MSE_MIME = 'video/mp4; codecs="avc1.640029"';
+const MSE_MIME_AUDIO = 'video/mp4; codecs="avc1.640029, mp4a.40.2"';
 
 /**
  * The picture size of an Annex B buffer that starts at a keyframe, read by
@@ -127,6 +128,7 @@ class SharedEncoder {
   constructor(s, ff, cfg, log, onExit) {
     this.s = s;
     this.ff = ff;
+    this.cfg = cfg || {};
     this.log = log;
     this.onExit = onExit;
     this.subs = new Set();
@@ -146,33 +148,115 @@ class SharedEncoder {
     this.early = gop.slice();
     const s = this.s;
     (s.dimP || probeSize(this.ff, s.info.codec, Buffer.concat(gop))).then(dim => {
+      this.dim = dim;
+      return this.audioReady();
+    }).then(audio => {
       if (this.killed) return;
-      this.size = outputSize(dim || s.info);
-      const fps = s.info.fps || 15;
-      const args = ['-hide_banner', '-loglevel', 'error', '-fflags', '+genpts',
-        '-probesize', '256k', '-analyzeduration', '500000',
-        '-r', String(fps), '-f', s.info.codec === 'h265' ? 'hevc' : 'h264', '-i', 'pipe:0', '-an',
-        '-vf', fixedSizeFilter(this.size), '-pix_fmt', 'yuv420p']
-        .concat(ffmpeg.h264Encoder(this.ff, fps))
-        // A fragment per keyframe: every fragment can start a viewer.
-        .concat(['-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', 'pipe:1']);
-      const p = this.proc = spawn(this.ff.path, args, { stdio: ['pipe', 'pipe', 'pipe'] });
-      p.stdin.on('error', () => {});
-      p.stdout.on('data', d => this.onOutput(d));
-      let err = '';
-      p.stderr.on('data', d => { err += d; if (err.length > 4000) err = err.slice(-2000); });
-      p.on('exit', code => {
-        if (!this.killed && code) this.log.warn('[live] ffmpeg (shared) exited ' + code + ': ' + err.trim().split('\n').pop());
-        this.subs.forEach(sub => sub.end());
-        this.subs.clear();
-        this.onExit(this);
-      });
-      this.log.info('[live] ' + s.serial + ' re-encoding to H.264 ' + this.size.w + 'x' + this.size.h +
-        (dim ? ' (camera sends ' + dim.width + 'x' + dim.height + ')' : '') + ', shared');
+      this.size = outputSize(this.dim || s.info);
+      this.spawn(audio);
       const early = this.early;
       this.early = null;
       early.forEach(c => this.feed(c));
     });
+  }
+
+  /**
+   * Whether to include the camera's sound: eufy says it sends AAC and some
+   * has arrived (waiting up to 1.5 s for the first). `audio: false` in the
+   * config turns sound off.
+   */
+  audioReady() {
+    const s = this.s;
+    if (this.cfg.audio === false || s.noAudio || s.info.audioCodec !== 'aac' || !s.info.audio) return Promise.resolve(false);
+    if (s.lastAudio && Date.now() - s.lastAudio < 3000) return Promise.resolve(true);
+    return new Promise(resolve => {
+      const t0 = Date.now();
+      const check = setInterval(() => {
+        if (s.lastAudio && s.lastAudio >= t0) { clearInterval(check); resolve(true); }
+        else if (Date.now() - t0 > 1500) { clearInterval(check); resolve(false); }
+      }, 100);
+    });
+  }
+
+  get mime() { return this.audio ? MSE_MIME_AUDIO : MSE_MIME; }
+
+  spawn(audio) {
+    const s = this.s;
+    const fps = s.info.fps || 15;
+    const vfmt = s.info.codec === 'h265' ? 'hevc' : 'h264';
+    let args;
+    if (!audio) {
+      args = ['-hide_banner', '-loglevel', 'error', '-fflags', '+genpts',
+        '-probesize', '256k', '-analyzeduration', '500000',
+        '-r', String(fps), '-f', vfmt, '-i', 'pipe:0', '-an',
+        '-vf', fixedSizeFilter(this.size), '-pix_fmt', 'yuv420p']
+        .concat(ffmpeg.h264Encoder(this.ff, fps));
+    } else {
+      // Video and sound come as two separate streams without timestamps:
+      // stamp both with their arrival time so they stay in step, then make
+      // the video a steady frame rate again.
+      args = ['-hide_banner', '-loglevel', 'error',
+        '-use_wallclock_as_timestamps', '1', '-probesize', '256k', '-analyzeduration', '500000',
+        '-f', vfmt, '-i', 'pipe:0',
+        '-use_wallclock_as_timestamps', '1', '-f', 'aac', '-i', 'pipe:3',
+        '-map', '0:v', '-map', '1:a',
+        '-vf', 'fps=' + fps + ',' + fixedSizeFilter(this.size), '-pix_fmt', 'yuv420p']
+        .concat(ffmpeg.h264Encoder(this.ff, fps))
+        .concat(['-c:a', 'aac', '-b:a', '64k', '-ar', '48000', '-ac', '2', '-af', 'aresample=async=1000',
+          '-max_interleave_delta', '1000000']);
+    }
+    // A fragment per keyframe: every fragment can start a viewer.
+    args = args.concat(['-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', 'pipe:1']);
+    this.audio = audio;
+    this.buf = Buffer.alloc(0);      // a replaced ffmpeg may have left half a box
+    this.initParts = [];
+    this.moof = null;
+    const p = this.proc = spawn(this.ff.path, args, { stdio: audio ? ['pipe', 'pipe', 'pipe', 'pipe'] : ['pipe', 'pipe', 'pipe'] });
+    p.stdin.on('error', () => {});
+    if (audio) p.stdio[3].on('error', () => {});
+    p.stdout.on('data', d => { if (p === this.proc) this.onOutput(d); });
+    let err = '';
+    p.stderr.on('data', d => { err += d; if (err.length > 4000) err = err.slice(-2000); });
+    p.on('exit', code => {
+      if (p !== this.proc) return;     // replaced (see the watchdog below)
+      clearTimeout(this.watchdog);
+      if (!this.killed && audio && !this.init) {
+        // Failed on the sound before any video went out: go on without it.
+        this.log.warn('[live] ' + s.serial + ' ffmpeg failed with sound (' + (err.trim().split('\n').pop() || 'exit ' + code) + '); going on without sound');
+        s.noAudio = true;
+        this.spawn(false);
+        (s.gop || []).forEach(c => this.feed(c));
+        return;
+      }
+      if (!this.killed && code) this.log.warn('[live] ffmpeg (shared) exited ' + code + ': ' + err.trim().split('\n').pop());
+      // Sound trouble: the next stream of this camera goes without it.
+      if (!this.killed && audio) s.noAudio = true;
+      this.subs.forEach(sub => sub.end());
+      this.subs.clear();
+      this.onExit(this);
+    });
+    if (audio) {
+      // No video at all with sound: start again without it. Nobody has
+      // received anything yet, so viewers carry on unaware.
+      this.watchdog = setTimeout(() => {
+        if (this.init || this.killed || p !== this.proc) return;
+        this.log.warn('[live] ' + s.serial + ' no video with sound after 8 s (' + (err.trim().split('\n').pop() || 'no error') + '); going on without sound');
+        s.noAudio = true;
+        this.proc = null;
+        try { p.kill('SIGKILL'); } catch (e) { /* ignore */ }
+        this.spawn(false);
+        (s.gop || []).forEach(c => this.feed(c));
+      }, 8000);
+    }
+    this.log.info('[live] ' + s.serial + ' re-encoding to H.264 ' + this.size.w + 'x' + this.size.h +
+      (this.dim ? ' (camera sends ' + this.dim.width + 'x' + this.dim.height + ')' : '') + (audio ? ' with sound' : '') + ', shared');
+  }
+
+  /** The camera's sound (ADTS AAC frames). */
+  feedAudio(chunk) {
+    if (this.killed || !this.audio || !this.proc) return;
+    const a = this.proc.stdio[3];
+    if (a && a.writable) a.write(chunk);
   }
 
   feed(chunk) {
@@ -226,6 +310,7 @@ class SharedEncoder {
   kill() {
     this.killed = true;
     this.early = null;
+    clearTimeout(this.watchdog);
     if (this.proc) {
       try { this.proc.stdin.end(); } catch (e) { /* ignore */ }
       this.proc.kill('SIGKILL');
@@ -279,6 +364,13 @@ class LiveManager {
       s.codecKnown = false;   // check the codec eufy names against the stream
       info.video.on('data', chunk => this.onData(s, chunk));
       info.video.on('error', () => {});
+      if (info.audio) {
+        info.audio.on('data', chunk => {
+          s.lastAudio = Date.now();
+          if (s.enc) s.enc.feedAudio(chunk);
+        });
+        info.audio.on('error', () => {});
+      }
       this.log.info('[live] ' + s.serial + ' started (' + info.codec + ', ' + (info.width || '?') + 'x' + (info.height || '?') + ')');
     });
   }
@@ -509,7 +601,9 @@ class LiveManager {
     const unsub = enc.subscribe(onOutput, () => viewer.close());
     this.addViewer(s, viewer);
     this.log.info('[live] ' + s.serial + ' ' + what + ' joined the shared H.264 stream' + (enc.last ? ' (picture ready)' : ''));
-    return { mime: MSE_MIME, close: viewer.close };
+    // The type is read when the first data goes out: with or without sound
+    // is only known once the encoder starts.
+    return { get mime() { return enc.mime; }, close: viewer.close };
   }
 
   /**

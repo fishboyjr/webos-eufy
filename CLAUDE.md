@@ -163,6 +163,18 @@ without it went wrong more than once.
   "portrait" layout for tall video. Its countdown starts when the video plays.
 - The app posts video failures to the bridge (`/api/app_log`); they appear
   in the log as `[app] …` lines.
+- **Sound** (added 2026-12-23, not yet confirmed by the user): eufy sends
+  AAC as ADTS frames on a separate stream (`info.audio`,
+  `metadata.audioCodec` 1/2 = AAC). The shared encoder takes it on `pipe:3`.
+  Both inputs are stamped with `-use_wallclock_as_timestamps` (two raw
+  streams have no common clock), and `fps=` makes the video steady again.
+  Output is AAC 48 kHz stereo; the MSE type gets `mp4a.40.2`, read lazily
+  (`enc.mime`) because it is only known once the encoder starts.
+  Safety nets: no sound within 1.5 s, or ffmpeg failing or silent with
+  sound before any output, means going on without sound (`s.noAudio`).
+  Cameras without sound keep the old video-only ffmpeg command unchanged.
+  Full screen is unmuted (OK mutes); pop-ups stay muted. `audio: false`
+  in the config turns sound off.
 
 ## Status (2026-12-23)
 
@@ -185,7 +197,6 @@ Open, or ideas the user hasn't asked for yet:
 - Port the bridge to `@mega-yfue/eufy-sdk` as a switchable alternative to
   eufy-security-client. The user approved this long ago, but it was put off
   for the video problems. Confirm with the user before starting.
-- Audio isn't passed through.
 
 ## Conventions
 

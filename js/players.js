@@ -181,6 +181,7 @@
             var msg;
             try { msg = JSON.parse(ev.data); } catch (e) { return; }
             if (msg.type === 'mse') {
+              self.hasAudio = /mp4a/.test(msg.value);
               try {
                 sb = ms.addSourceBuffer(msg.value);
                 sb.mode = 'segments';
@@ -447,10 +448,24 @@
     this.current = null;
   };
 
+  /**
+   * Sound on or off. Returns false when the stream has no sound (MSE knows
+   * from the stream type; other players are assumed to have some).
+   */
   LivePlayer.prototype.setMuted = function (muted) {
     var v = this.container.querySelector('video');
-    if (v) v.muted = muted;
-    return !!v;
+    if (!v) return false;
+    if (this.current && this.current.hasAudio === false) { v.muted = true; return false; }
+    v.muted = muted;
+    // If the TV won't play with sound, play muted rather than not at all.
+    if (!muted && v.play) {
+      v.play().catch(function () { v.muted = true; v.play().catch(function () {}); });
+    }
+    return true;
+  };
+
+  LivePlayer.prototype.hasAudio = function () {
+    return !!(this.current && this.current.hasAudio);
   };
 
   global.Players = {

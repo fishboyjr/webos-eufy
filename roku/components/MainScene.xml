@@ -33,7 +33,7 @@
       <Label id="viewerMsg" translation="[0,500]" width="1920" horizAlign="center" wrap="true"
         font="font:MediumSystemFont" color="#ffffff" />
       <Label id="viewerHint" translation="[60,1010]" width="1800" font="font:SmallestSystemFont" color="#c0c8d0"
-        text="Left / Right  Other camera        Back  Grid" />
+        text="Left / Right  Other camera        OK  Sound on / off        Back  Grid" />
     </Group>
 
     <Group id="popup" visible="false">

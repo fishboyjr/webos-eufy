@@ -15,7 +15,7 @@ channel only shows it.
   a notification or draw over another channel, so this replaces what you
   were watching. To turn it off, set `rokuLaunchOn: []` in the bridge config.
 - **\*** (options key): Settings. **Replay** key: reload.
-- No sound yet.
+- **Sound** plays in full screen (OK mutes it). The pop-up is silent.
 
 ## Set up (once)
 

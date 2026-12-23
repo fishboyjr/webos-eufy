@@ -457,16 +457,16 @@ class BridgeServer {
       if (!cam) return error('unknown camera ' + slug);
       if (!cam.online) return error('camera is offline');
       let sentType = false;
-      let pendingMime = null;
+      let opened = null;
       viewer = this.live.openViewer(cam.serial, 'mse', chunk => {
         if (ws.readyState !== 1) return;
-        if (!sentType && pendingMime) { ws.send(JSON.stringify({ type: 'mse', value: pendingMime })); sentType = true; }
+        if (!sentType && opened) { ws.send(JSON.stringify({ type: 'mse', value: opened.mime })); sentType = true; }
         if (!sentType) return;
         if (ws.bufferedAmount > 8 * 1024 * 1024) return; // TV can't keep up: drop rather than lag
         ws.send(chunk);
       }, () => { try { ws.close(); } catch (e) { /* ignore */ } });
       viewer.then(v => {
-        pendingMime = v.mime;
+        opened = v;
         if (ws.readyState !== 1) v.close();
         ws.on('close', v.close);
       }, err => {

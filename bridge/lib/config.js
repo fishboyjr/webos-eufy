@@ -64,6 +64,8 @@ const DEFAULTS = {
   rokuHost: '',
   rokuChannelId: 'dev',
   rokuLaunchOn: ['ring'],
+  // Pass the cameras' sound through (AAC). false: video only.
+  audio: true,
   // HLS (for Roku): stop a camera's HLS this long after the last fetch.
   hlsIdleSeconds: 20,
   devModeRenewHour: 4

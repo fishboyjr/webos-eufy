@@ -109,7 +109,7 @@ class EufySource extends EventEmitter {
       });
     });
 
-    driver.on('station livestream start', (station, device, metadata, videostream) => {
+    driver.on('station livestream start', (station, device, metadata, videostream, audiostream) => {
       const serial = device.getSerial();
       const pending = this.live.get(serial);
       const info = {
@@ -117,7 +117,10 @@ class EufySource extends EventEmitter {
         fps: (metadata && metadata.videoFPS) || 15,
         width: metadata && metadata.videoWidth,
         height: metadata && metadata.videoHeight,
-        video: videostream
+        video: videostream,
+        // AAC (1) and AAC-LC (2) arrive as ADTS frames; no audio is 0.
+        audioCodec: metadata && (metadata.audioCodec === 1 || metadata.audioCodec === 2) ? 'aac' : null,
+        audio: audiostream || null
       };
       if (pending && pending.resolve) {
         clearTimeout(pending.timer);

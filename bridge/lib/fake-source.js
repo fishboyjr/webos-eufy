@@ -16,6 +16,15 @@ const CAMS = [
   { serial: 'T8131N0000000003', name: 'Backyard', model: 'T8131', doorbell: false, online: false, color: '0xd68a2b', station: 'T8010P0000000009' }
 ];
 
+/** Sound that ffmpeg can't read (for the tests): random bytes. */
+function badAudio(p) {
+  const { PassThrough } = require('stream');
+  const out = new PassThrough();
+  const t = setInterval(() => out.write(require('crypto').randomBytes(400)), 100);
+  p.on('exit', () => { clearInterval(t); out.end(); });
+  return out;
+}
+
 class FakeSource extends EventEmitter {
   constructor(cfg) {
     super();
@@ -89,12 +98,18 @@ class FakeSource extends EventEmitter {
     const h265 = process.env.FAKE_H265 === '1';
     // Doorbells send a tall picture, like the Video Doorbell Dual (two cameras stacked).
     const w = c.doorbell ? 800 : 1280, h = c.doorbell ? 1150 : 720;
+    // Audio like eufy's: AAC (16 kHz mono) as ADTS frames, on its own stream.
+    const audio = process.env.FAKE_NO_AUDIO !== '1';
     const p = spawn(this.ff.path, ['-hide_banner', '-loglevel', 'error', '-re',
-      '-f', 'lavfi', '-i', 'testsrc=size=' + w + 'x' + h + ':rate=15',
+      '-f', 'lavfi', '-i', 'testsrc=size=' + w + 'x' + h + ':rate=15']
+      .concat(audio ? ['-re', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=16000'] : [])
+      .concat(['-map', '0:v',
       '-c:v', h265 ? 'libx265' : 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency',
       // Doorbells send keyframes rarely (battery saving): one every 30 s here.
       '-pix_fmt', 'yuv420p', '-g', c.doorbell ? '450' : '15', '-bsf:v', h265 ? 'hevc_mp4toannexb' : 'h264_mp4toannexb',
-      '-f', h265 ? 'hevc' : 'h264', 'pipe:1']);
+      '-f', h265 ? 'hevc' : 'h264', 'pipe:1'])
+      .concat(audio ? ['-map', '1:a', '-c:a', 'aac', '-ar', '16000', '-ac', '1', '-b:a', '32k', '-f', 'adts', 'pipe:3'] : []),
+    { stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
     p.stderr.on('data', () => {});
     this.procs.set(serial, p);
     p.on('exit', () => {
@@ -104,7 +119,8 @@ class FakeSource extends EventEmitter {
     return new Promise(resolve => setTimeout(() => resolve({
       // Like eufy, report a size that isn't this camera's (the doorbell's).
       // ...and, like the doorbell, H.265 announced as H.264.
-      codec: 'h264', fps: 15, width: 1600, height: 2300, video: p.stdout
+      codec: 'h264', fps: 15, width: 1600, height: 2300, video: p.stdout,
+      audioCodec: audio ? 'aac' : null, audio: audio ? (process.env.FAKE_BAD_AUDIO === '1' ? badAudio(p) : p.stdio[3]) : null
     }), 400));
   }
 

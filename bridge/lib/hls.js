@@ -34,7 +34,7 @@ class HlsStream {
     if (!ff) return Promise.reject(new Error('ffmpeg not found'));
     const playlist = path.join(this.dir, 'index.m3u8');
     const p = this.proc = spawn(ff.path, ['-hide_banner', '-loglevel', 'error',
-      '-f', 'mp4', '-i', 'pipe:0', '-c', 'copy', '-an',
+      '-f', 'mp4', '-i', 'pipe:0', '-c', 'copy',
       '-f', 'hls', '-hls_time', '1', '-hls_list_size', String(this.mgr.cfg.hlsListSize || 6),
       '-hls_flags', 'delete_segments+independent_segments+omit_endlist',
       '-hls_segment_type', 'mpegts',

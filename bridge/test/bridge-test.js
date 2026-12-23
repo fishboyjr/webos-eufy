@@ -182,11 +182,23 @@ function startBridge(home, port, env) {
 
     // OK -> full screen via MSE (the doorbell stream is shared, already running).
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => document.getElementById('viewer-method').textContent === 'MSE', null, { timeout: 15000 });
+    await page.waitForFunction(() => document.getElementById('viewer-method').textContent.indexOf('MSE') === 0, null, { timeout: 15000 });
     const t0 = await page.evaluate(() => document.querySelector('#viewer-stage video').currentTime);
     await sleep(2000);
     const t1 = await page.evaluate(() => document.querySelector('#viewer-stage video').currentTime);
     check(t1 > t0, 'full-screen MSE video is playing (' + t0.toFixed(2) + 's -> ' + t1.toFixed(2) + 's)');
+    const snd = await page.evaluate(() => { const v = document.querySelector('#viewer-stage video');
+      return { muted: v.muted, bytes: v.webkitAudioDecodedByteCount || 0, label: document.getElementById('viewer-method').textContent }; });
+    check(!snd.muted && snd.bytes > 0 && snd.label === 'MSE · SOUND', 'full screen plays the camera\'s sound (' + snd.bytes + ' audio bytes, ' + snd.label + ')');
+    check(/re-encoding to H\.264 752x1080 \(camera sends 800x1150\) with sound/.test(bridge.log), 'bridge re-encodes the doorbell with its sound');
+    await page.keyboard.press('Enter');
+    await sleep(200);
+    check(await page.evaluate(() => document.querySelector('#viewer-stage video').muted) && (await page.textContent('#viewer-method')) === 'MSE · MUTED',
+      'OK mutes the sound');
+    await page.keyboard.press('Enter');
+    await sleep(200);
+    const popMuted = await page.evaluate(() => { const v = document.querySelector('#popup-stage video'); return !v || v.muted; });
+    check(popMuted, 'the pop-up stays silent');
     stats = await getJson(PORT, '/fake/stats');
     check(stats.starts.filter(s => s === 'T8210P0000000001').length === 1, 'pop-up and full screen share one eufy stream');
     await page.screenshot({ path: path.join(SHOTS, 'bridge-3-viewer.png') });
@@ -315,18 +327,22 @@ function startBridge(home, port, env) {
     // H.265 camera: the bridge transcodes to H.264 for the TV.
     const home2 = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-test-'));
     fs.writeFileSync(path.join(home2, 'config.json'), JSON.stringify({ token, idleStopSeconds: 2 }));
-    bridge265 = startBridge(home2, PORT + 2, { FAKE_H265: '1' });
+    bridge265 = startBridge(home2, PORT + 2, { FAKE_H265: '1', FAKE_NO_AUDIO: '1' });
     await sleep(1500);
     const p2 = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
     p2.on('pageerror', e => errors.push(e.message));
     const params2 = { setup: { backend: 'bridge', haUrl: 'http://127.0.0.1:' + (PORT + 2), haToken: token }, camera: 'camera.driveway' };
     await p2.goto('file://' + path.join(ROOT, 'index.html') + '?params=' + encodeURIComponent(JSON.stringify(params2)));
-    await p2.waitForFunction(() => document.getElementById('viewer-method').textContent === 'MSE', null, { timeout: 20000 });
+    await p2.waitForFunction(() => document.getElementById('viewer-method').textContent.indexOf('MSE') === 0, null, { timeout: 20000 });
     await sleep(1500);
     const u0 = await p2.evaluate(() => document.querySelector('#viewer-stage video').currentTime);
     await sleep(1500);
     const u1 = await p2.evaluate(() => document.querySelector('#viewer-stage video').currentTime);
     check(u1 > u0, 'H.265 camera plays after transcoding to H.264');
+    check((await p2.textContent('#viewer-method')) === 'MSE', 'a camera without sound plays without a sound label');
+    await p2.keyboard.press('Enter');
+    await sleep(300);
+    check(/No sound from this camera/.test(await p2.evaluate(() => document.body.textContent)), 'OK on a camera without sound says so');
     check(/sends h265 \(eufy said h264\)/.test(bridge265.log), 'H.265 announced as H.264 is recognised from the stream');
 
     check(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join('; ') : ''));

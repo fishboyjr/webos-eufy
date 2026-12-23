@@ -139,7 +139,8 @@ Restart the service after editing: `node bin/service.js restart`.
   live HLS, a JSON camera list and events, and on a ring it switches the
   Roku to the channel (`rokuHost`, `rokuLaunchOn`).
 * Live video reaches the TV as fragmented MP4 (MSE), or MJPEG as a fallback.
-  Audio isn't passed through yet.
+  **Sound**: the camera's audio comes along (AAC). Full screen plays it
+  (OK mutes); pop-ups stay silent. `audio: false` in the config turns it off.
 * **Security**: anything on your network that has the token can see your
   cameras, so treat it like a password. The status page answers only on the
   Mac itself, or with `?token=`. Don't expose port 8124 to the internet.

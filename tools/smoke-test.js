@@ -129,7 +129,7 @@ function check(cond, label) {
       await page.click('#s-save');
       await page.waitForSelector('#home:not(.hidden)');
       await page.keyboard.press('3'); // Front Door
-      await page.waitForFunction(() => document.getElementById('viewer-method').textContent === 'MSE', null, { timeout: 15000 });
+      await page.waitForFunction(() => document.getElementById('viewer-method').textContent.indexOf('MSE') === 0, null, { timeout: 15000 });
       const t0 = await page.evaluate(() => document.querySelector('#viewer-stage video').currentTime);
       await sleep(2000);
       const t1 = await page.evaluate(() => document.querySelector('#viewer-stage video').currentTime);

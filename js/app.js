@@ -27,7 +27,7 @@
     gridPlayers: {},    // camera id -> player
     viewerIndex: -1,
     viewer: null,       // LivePlayer
-    viewerMuted: true,
+    viewerMuted: false,  // full screen plays the camera's sound; OK mutes
     popup: null,        // { camId, player, timer, ends }
     lastFocus: {}
   };
@@ -50,6 +50,14 @@
 
   function isBridge() { return app.settings.backend === 'bridge'; }
   function serverName() { return isBridge() ? 'the eufy bridge' : 'Home Assistant'; }
+
+  /** "MSE · SOUND" / "MSE · MUTED" in the full-screen corner. */
+  function soundLabel() {
+    var p = app.viewer;
+    if (!p || !p.method) return;
+    $('viewer-method').textContent = p.method.toUpperCase() +
+      (p.hasAudio() ? (app.viewerMuted ? ' · MUTED' : ' · SOUND') : '');
+  }
 
   /** Write a line to the bridge's log, so video problems on the TV show there. */
   function bridgeLog(text) {
@@ -413,7 +421,7 @@
       if (app.viewer !== player) return null;
       return player.start();
     }).then(function () {
-      if (app.viewer === player) player.setMuted(app.viewerMuted);
+      if (app.viewer === player) { player.setMuted(app.viewerMuted); soundLabel(); }
     }, function (err) {
       if (app.viewer !== player || err.message === 'stopped') return;
       viewerMsg('Stream unavailable\n' + err.message);
@@ -496,6 +504,7 @@
       if (app.popup !== pop || !pop.waiting) return;
       pop.waiting = false;
       pop.ends = Date.now() + secs * 1000;
+      tick();
       popupMsg('');
       if (live) bridgeLog('pop-up ' + nameOf(camId) + ': video playing after ' + Math.round((Date.now() - pop.opened) / 1000) + ' s');
     };
@@ -777,7 +786,8 @@
         app.viewer.next().catch(function (err) { if (err.message !== 'stopped') viewerMsg('Stream unavailable\n' + err.message); });
       } else if ((code === KEY.BLUE || code === KEY.ENTER) && app.viewer) {
         app.viewerMuted = !app.viewerMuted;
-        toast(app.viewer.setMuted(app.viewerMuted) ? (app.viewerMuted ? 'Sound off' : 'Sound on') : 'No audio on this stream');
+        toast(app.viewer.setMuted(app.viewerMuted) ? (app.viewerMuted ? 'Sound off' : 'Sound on') : 'No sound from this camera');
+        soundLabel();
       } else if (code >= 49 && code <= 57) openViewer(code - 49);
       else handled = false;
     } else if (app.screen === 'settings') {
