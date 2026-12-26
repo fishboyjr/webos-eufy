@@ -535,32 +535,28 @@ class LiveManager {
       const transcode = this.wantsTranscode(s, ff);
       const size = outputSize(s.dim || s.info);
       if (format === 'mse' && transcode) return this.joinEncoder(s, onOutput, onClose, 'viewer');
+      if (format === 'mjpeg') return this.mjpegViewer(s, ff, onOutput, onClose);
       const args = ['-hide_banner', '-loglevel', 'error',
         '-fflags', '+genpts', '-flags', 'low_delay',
         '-probesize', '256k', '-analyzeduration', '500000',
         '-r', String(s.info.fps || 15),
         '-f', codec === 'h265' ? 'hevc' : 'h264', '-i', 'pipe:0', '-an'];
-      let mime = null;
-      if (format === 'mjpeg') {
-        const small = size.h > 720 ? { w: Math.round(size.w * 720 / size.h / 2) * 2, h: 720 } : size;
-        args.push('-vf', fixedSizeFilter(small), '-r', '8', '-c:v', 'mjpeg', '-q:v', '6',
-          '-f', 'mpjpeg', '-boundary_tag', 'frame', 'pipe:1');
+      // MSE without the shared encoder (transcode 'never', or no hardware encoder).
+      let mime;
+      if (transcode) {
+        args.push('-vf', fixedSizeFilter(size), '-pix_fmt', 'yuv420p');
+        args.push.apply(args, ffmpeg.h264Encoder(ff));
+        mime = 'video/mp4; codecs="avc1.640029"';
+      } else if (codec === 'h265') {
+        args.push('-c:v', 'copy', '-tag:v', 'hvc1');
+        mime = 'video/mp4; codecs="hvc1.1.6.L120.90"';
       } else {
-        if (transcode) {
-          args.push('-vf', fixedSizeFilter(size), '-pix_fmt', 'yuv420p');
-          args.push.apply(args, ffmpeg.h264Encoder(ff));
-          mime = 'video/mp4; codecs="avc1.640029"';
-        } else if (codec === 'h265') {
-          args.push('-c:v', 'copy', '-tag:v', 'hvc1');
-          mime = 'video/mp4; codecs="hvc1.1.6.L120.90"';
-        } else {
-          args.push('-c:v', 'copy');
-          mime = 'video/mp4; codecs="' + (s.codecString || 'avc1.640029') + '"';
-        }
-        args.push('-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-frag_duration', '250000',
-          '-f', 'mp4', 'pipe:1');
+        args.push('-c:v', 'copy');
+        mime = 'video/mp4; codecs="' + (s.codecString || 'avc1.640029') + '"';
       }
-      if (format !== 'mjpeg') this.log.info('[live] ' + serial + ' viewer: ' + (transcode ? 're-encoding to H.264 ' + size.w + 'x' + size.h : 'copying ' + codec));
+      args.push('-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-frag_duration', '250000',
+        '-f', 'mp4', 'pipe:1');
+      this.log.info('[live] ' + serial + ' viewer: ' + (transcode ? 're-encoding to H.264 ' + size.w + 'x' + size.h : 'copying ' + codec));
       const p = spawn(ff.path, args, { stdio: ['pipe', 'pipe', 'pipe'] });
       let closed = false;
       const viewer = {
@@ -585,6 +581,38 @@ class LiveManager {
       this.addViewer(s, viewer);
       return { mime, close: viewer.close };
     });
+  }
+
+  /**
+   * MJPEG made from the shared H.264 stream, not straight from the camera:
+   * that stream has a keyframe every second and gives a late viewer a
+   * picture at once, where the camera itself (the doorbell) can take 20 s
+   * to send a frame anyone can decode.
+   */
+  mjpegViewer(s, ff, onOutput, onClose) {
+    const p = spawn(ff.path, ['-hide_banner', '-loglevel', 'error', '-f', 'mp4', '-i', 'pipe:0', '-an',
+      '-vf', "scale=-2:'min(720,ih)'", '-r', '8', '-c:v', 'mjpeg', '-q:v', '6',
+      '-f', 'mpjpeg', '-boundary_tag', 'frame', 'pipe:1'], { stdio: ['pipe', 'pipe', 'pipe'] });
+    let closed = false;
+    let joined = null;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      if (joined) joined.close();
+      try { p.stdin.end(); } catch (e) { /* ignore */ }
+      p.kill('SIGKILL');
+      onClose();
+    };
+    p.stdin.on('error', () => {});
+    p.stdout.on('data', onOutput);
+    let err = '';
+    p.stderr.on('data', d => { err += d; if (err.length > 4000) err = err.slice(-2000); });
+    p.on('exit', code => {
+      if (!closed && code) this.log.warn('[live] ffmpeg (mjpeg) exited ' + code + ': ' + err.trim().split('\n').pop());
+      close();
+    });
+    joined = this.joinEncoder(s, chunk => { if (!closed && p.stdin.writable) p.stdin.write(chunk); }, close, 'MJPEG viewer');
+    return { mime: null, close };
   }
 
   /** A viewer of the shared H.264 encoder (fMP4): init segment, then fragments. */

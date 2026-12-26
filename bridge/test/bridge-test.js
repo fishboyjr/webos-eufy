@@ -255,6 +255,22 @@ function startBridge(home, port, env) {
       'events long-poll answers when something happens');
     await sleep(500);
 
+    // MJPEG comes from the shared stream: a viewer joining the doorbell (a
+    // keyframe only every 30 s here) mid-stream gets a picture at once.
+    const warm = getJson(PORT, '/api/hls/camera.front_door/index.m3u8?token=' + token);
+    await warm;
+    await sleep(3000);
+    const mj = await page.evaluate(u => new Promise(res => {
+      const i = new Image(); const t0 = Date.now();
+      i.onload = () => res({ ms: Date.now() - t0, w: i.naturalWidth, h: i.naturalHeight });
+      i.onerror = () => res({ error: true });
+      setTimeout(() => res({ timeout: true }), 20000);
+      i.src = u;
+    }), 'http://127.0.0.1:' + PORT + '/api/camera_proxy_stream/camera.front_door?token=' + token);
+    check(mj.ms !== undefined && mj.ms < 3000 && mj.h === 720 && mj.w < mj.h,
+      'MJPEG joins the running doorbell stream with a picture at once (' + JSON.stringify(mj) + ')');
+    await page.evaluate(() => { document.querySelectorAll('img').forEach(i => { if (/camera_proxy_stream/.test(i.src)) i.src = ''; }); });
+
     // A TV that ignores toasts with a picture still gets one without.
     ssap.dropIcons = true;
     const n0 = ssap.requests.filter(r => /createToast/.test(r.uri)).length;

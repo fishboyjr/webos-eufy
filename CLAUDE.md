@@ -163,6 +163,12 @@ without it went wrong more than once.
   "portrait" layout for tall video. Its countdown starts when the video plays.
 - The app posts video failures to the bridge (`/api/app_log`); they appear
   in the log as `[app] …` lines.
+- **MJPEG** (`mjpegViewer` in `live.js`, 2026-12-26) is made from the shared
+  H.264 stream (decode the fMP4, 8 fps JPEGs, at most 720 high), no longer
+  from the camera's raw stream. The user reported MJPEG "never works" from
+  the bridge; it was not reproduced with the fake cameras, and the cause on
+  the real cameras is still unknown. Ask for the `[app] … mjpeg failed`
+  and `[live]` log lines.
 - **Sound** (added 2026-12-23, not yet confirmed by the user): eufy sends
   AAC as ADTS frames on a separate stream (`info.audio`,
   `metadata.audioCodec` 1/2 = AAC). The shared encoder takes it on `pipe:3`.

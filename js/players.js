@@ -302,7 +302,9 @@
     var self = this;
     var img = self.img = makeImg(self.container);
     return new Promise(function (resolve, reject) {
-      var timer = setTimeout(function () { reject(new Error('No MJPEG frame')); }, FIRST_FRAME_TIMEOUT);
+      // The bridge's doorbell can take 20 s or more (firstFrameTimeout).
+      var ms = self.opts.firstFrameTimeout || FIRST_FRAME_TIMEOUT;
+      var timer = setTimeout(function () { reject(new Error('No MJPEG frame within ' + Math.round(ms / 1000) + 's')); }, ms);
       img.onload = function () { clearTimeout(timer); resolve(); };
       img.onerror = function () { clearTimeout(timer); reject(new Error('MJPEG stream unavailable')); };
       img.src = self.opts.ha.mjpegUrl(self.opts.getState());

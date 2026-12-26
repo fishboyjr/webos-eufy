@@ -340,6 +340,7 @@
         ha: app.ha,
         getState: function () { return app.states[c.id]; },
         interval: app.settings.gridRefreshSeconds || 5,
+        firstFrameTimeout: isBridge() ? 35000 : 0,
         onFrame: function () { tile.classList.remove('err'); },
         onFrameError: function () { tile.classList.add('err'); }
       };
@@ -350,7 +351,10 @@
       var P = live && !shared ? window.Players.types.mjpeg : window.Players.SnapshotPlayer;
       var p = new P(media, opts);
       app.gridPlayers[c.id] = p;
-      p.start().then(function () { tile.classList.remove('err'); }, function () { tile.classList.add('err'); });
+      p.start().then(function () { tile.classList.remove('err'); }, function (err) {
+        tile.classList.add('err');
+        if (P !== window.Players.SnapshotPlayer && err && err.message !== 'stopped') bridgeLog('grid tile ' + c.name + ': mjpeg failed: ' + err.message);
+      });
     });
   }
 
